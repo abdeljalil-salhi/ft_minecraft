@@ -93,10 +93,12 @@ class ModelMesh:
             return self.build_image(self.get_texture(model, 1))
         return self.build_voxel(model)
 
-    def get_texture(self, voxel_id: int, column: int) -> Surface:
-        """Column 0 is the bottom of the voxel, 1 its sides and 2 its top."""
+    def get_texture(self, row: int, column: int) -> Surface:
+        """
+        The row is nearly always the id of the voxel. Column 0 is then its bottom, 1 its sides
+        and 2 its top.
+        """
         size = self.atlas.get_width() // 3
-        row = WOOL_ROW if voxel_id == WOOL else voxel_id
         square = Rect(column * size, row * size, size, size)
         return transform.scale(self.atlas.subsurface(square), (PIXELS, PIXELS))
 
@@ -133,14 +135,14 @@ class ModelMesh:
         return vertices
 
     def build_voxel(self, voxel_id: int) -> list:
-        textures = [self.get_texture(voxel_id, column) for column in range(3)]
+        row = {WOOL: WOOL_ROW, FURNACE: FURNITURE_ROW + 3}.get(voxel_id, voxel_id)
+        textures = [self.get_texture(row, column) for column in range(3)]
         side = textures[1]
         # These ones have a single front, and the same image on their other sides
         if voxel_id == CHEST:
             side = self.get_texture(CHEST + 1, 0)
         elif voxel_id == FURNACE:
-            front, side = (self.get_texture(FURNITURE_ROW + row, column) for row, column in ((2, 2), (3, 1)))
-            textures = [side, front, side]
+            textures = [side, self.get_texture(FURNITURE_ROW + 2, 2), side]
 
         def get_color(axis: int, axis_side: int, i: int, j: int) -> tuple:
             if axis == 1:

@@ -78,6 +78,29 @@ FOODS = {
     Item.ROTTEN_FLESH.value: 2,  # And it can hurt
 }
 
+# What a furnace makes: {item: result}
+SMELTING = {
+    Texture.IRON_ORE.value: Item.IRON.value,
+    Texture.GOLD_ORE.value: Item.GOLD.value,
+    Texture.COBBLESTONE.value: Texture.STONE.value,
+    Texture.WOOD.value: Item.COAL.value,
+    Texture.DARK_WOOD.value: Item.COAL.value,
+    Texture.BIRCH_WOOD.value: Item.COAL.value,
+    Item.RAW_BEEF.value: Item.STEAK.value,
+    Item.RAW_PORK.value: Item.COOKED_PORK.value,
+    Item.RAW_MUTTON.value: Item.COOKED_MUTTON.value,
+}
+# How many items each fuel can smelt
+FUELS = {
+    Item.COAL.value: 8,
+    Texture.WOOD.value: 1.5,
+    Texture.DARK_WOOD.value: 1.5,
+    Texture.BIRCH_WOOD.value: 1.5,
+    Texture.OAK_PLANK.value: 1.5,
+    Item.STICK.value: 0.5,
+    Texture.SAPLING.value: 0.5,
+}
+
 MAX_STACK = 64
 # One in each slot
 SINGLE_ITEMS = {
@@ -128,11 +151,10 @@ RECIPES = [
     ((Texture.CHEST.value, 1), {Texture.OAK_PLANK.value: 8}),
     ((DOOR, 3), {Texture.OAK_PLANK.value: 6}),
     ((BED, 1), {Texture.WOOL.value: 3, Texture.OAK_PLANK.value: 3}),
+    ((FURNACE, 1), {Texture.COBBLESTONE.value: 8}),
     ((Texture.TORCH.value, 4), {Item.STICK.value: 1, Item.COAL.value: 1}),
     ((Texture.STONE_BRICKS.value, 4), {Texture.COBBLESTONE.value: 4}),
     ((Texture.BRICKS.value, 4), {Texture.TERRACOTTA.value: 4}),
-    ((Item.IRON.value, 1), {Texture.IRON_ORE.value: 1, Item.COAL.value: 1}),
-    ((Item.GOLD.value, 1), {Texture.GOLD_ORE.value: 1, Item.COAL.value: 1}),
     ((Texture.IRON_BLOCK.value, 1), {Item.IRON.value: 4}),
     ((Texture.GOLD_BLOCK.value, 1), {Item.GOLD.value: 4}),
     ((Texture.DIAMOND_BLOCK.value, 1), {Item.DIAMOND.value: 4}),

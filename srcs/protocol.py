@@ -13,7 +13,7 @@ Client -> server
     eat      item                      Some food
     use      position                  Right click on a chest, a door, a bed...
     wake                               The player doesn't want to sleep anymore
-    chest_click  slot, held, is_partial   A click on a slot, with what the cursor holds. If
+    chest_click  slot, held, is_partial   A click on a slot (also for a furnace), with what the cursor holds. If
                                        the slot is null: puts it anywhere in the chest
     chest_close
     dig      position                  Removes a voxel: what it gives falls on the ground
@@ -31,7 +31,8 @@ Server -> client
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn  position                  The player died. The position is null without any bed
     sleep    value                     The player falls asleep, or wakes up
-    chest    slots                     Content of the open chest, null if it's destroyed
+    chest    slots, furnace            Content of the open chest or furnace, null if it's
+                                       destroyed. For a furnace, also the fire and the progress
     held     stack                     Answer to a chest_click: what the cursor holds now
     items    stacks                    Added to the inventory
     message  text                      To display

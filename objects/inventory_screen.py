@@ -2,9 +2,10 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from glm import vec4
-from pygame import KMOD_SHIFT, key
+from pygame import KMOD_SHIFT, Rect, key
 
 from objects.hud import SLOT_SIZE, SLOT_SPACING
+from objects.icons import FLAME, PROGRESS_ARROW, create_icon
 from objects.inventory import HOTBAR_SIZE, Slot, add_to_slots, click_stack
 from objects.items import RECIPES, get_name
 
@@ -18,6 +19,7 @@ RECIPE_WIDTH = 270
 RECIPE_HEIGHT = 54
 RECIPE_ROWS = 10  # Visible at once: the wheel shows the others
 CHEST_COLUMNS = 9  # As wide as the recipes
+FURNACE_SLOTS = ((2, 0), (2, 2), (5, 1))  # Column and row of what is smelted, fuel, result
 
 
 class InventoryScreen:
@@ -37,6 +39,7 @@ class InventoryScreen:
         self.held: Slot | None = None  # What the cursor is moving
 
         self.chest: list[Slot | None] | None = None  # Content of the open chest
+        self.furnace: list | None = None  # The fire and the progress, if it's a furnace
         self.is_asking = False  # A chest was clicked, it will open
         self.is_waiting = False  # For the answer after a click in the chest
         self.is_storing = False  # This answer goes directly in the inventory
@@ -48,6 +51,16 @@ class InventoryScreen:
         self.x = (self.hud.width - self.width) // 2
         middle = (self.hud.height - self.height) // 2
         self.y = max(min(middle + 30, 2 * middle), 0)
+
+        create_image = game.textures.create_image
+        grey = {"y": (62, 64, 72), "o": (62, 64, 72), "w": (62, 64, 72)}
+        # Each one is the empty image, and the full one
+        self.flames = create_image(create_icon(FLAME, 4, grey)), create_icon(FLAME, 4)
+        self.arrows = (
+            create_image(create_icon(PROGRESS_ARROW, 4, grey)),
+            create_icon(PROGRESS_ARROW, 4),
+        )
+        self.parts = {}  # See `render_progress`
 
     def toggle(self) -> None:
         if self.is_open:
@@ -69,7 +82,7 @@ class InventoryScreen:
             self.game.network.send({"type": "chest_close"})
         elif self.held:
             self.throw_held(self.held.count)
-        self.held = self.chest = None
+        self.held = self.chest = self.furnace = None
 
     def store_held(self) -> None:
         """Puts what the cursor holds in the inventory. It keeps what doesn't fit."""
@@ -84,8 +97,9 @@ class InventoryScreen:
         """Must be called after a click on a chest: the server will send what it contains."""
         self.is_asking = True
 
-    def receive_chest(self, slots: list | None) -> None:
+    def receive_chest(self, slots: list | None, furnace: list | None) -> None:
         """The content of the chest: when it opens, then each time someone changes it."""
+        self.furnace = furnace
         if slots is None:
             if self.is_open and self.chest is not None:
                 self.close()  # It was destroyed
@@ -138,6 +152,10 @@ class InventoryScreen:
 
     def get_chest_position(self, index: int) -> tuple[int, int]:
         """The first slots are at the top."""
+        if self.furnace is not None:
+            column, row = FURNACE_SLOTS[index]
+            x = self.x + 2 * PADDING + HOTBAR_SIZE * STEP + column * STEP
+            return x, self.y + self.height - PADDING - 60 - (row + 1) * STEP
         row, column = divmod(index, CHEST_COLUMNS)
         x = self.x + 2 * PADDING + HOTBAR_SIZE * STEP + column * STEP
         return x, self.y + self.height - PADDING - 40 - (row + 1) * STEP
@@ -228,6 +246,9 @@ class InventoryScreen:
         right_title = "Crafting"
         if self.chest is not None:
             right_title = "Large chest" if len(self.chest) > 27 else "Chest"
+            if self.furnace is not None:
+                right_title = "Furnace"
+                self.render_furnace()
         titles = (("Inventory", 0), (right_title, HOTBAR_SIZE * STEP + PADDING))
         for title, offset in titles:
             img = self.game.textures.get_text(title, 34)
@@ -270,6 +291,33 @@ class InventoryScreen:
         x, y = get_position(selected)
         self.game.shader.render_2d_quad(x, y, SLOT_SIZE, SLOT_SIZE, light)
         return slots[selected].voxel_id if slots[selected] else None
+
+    def render_furnace(self) -> None:
+        """The fire goes down with the fuel, and the arrow follows the item."""
+        fire, progress = self.furnace
+        x, y = self.get_chest_position(1)
+        self.render_progress(self.flames, x + 10, y + STEP + 10, fire, True)
+        x, y = self.get_chest_position(2)
+        self.render_progress(self.arrows, x - 100, y + 10, progress, False)
+
+    def render_progress(
+        self, images: tuple, x: int, y: int, progress: float, is_vertical: bool
+    ) -> None:
+        """Renders a dark image, with a part of the bright one over it."""
+        dark, bright = images
+        self.hud.render_image(x, y, dark)
+        part = Rect(0, 0, bright.get_width(), bright.get_height())
+        if is_vertical:
+            part.height = round(part.height * progress)
+            part.bottom = bright.get_height()
+        else:
+            part.width = round(part.width * progress)
+        if part.width and part.height:
+            # There are only a few different ones: they are kept, and not drawn each time
+            key = is_vertical, part.width, part.height
+            if key not in self.parts:
+                self.parts[key] = self.game.textures.create_image(bright.subsurface(part))
+            self.hud.render_image(x, y, self.parts[key])
 
     def render_scroll_bar(self) -> None:
         rows = -(-len(RECIPES) // RECIPE_COLUMNS)

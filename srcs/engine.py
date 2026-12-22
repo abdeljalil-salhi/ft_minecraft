@@ -303,7 +303,7 @@ class Engine:
                 case "event":
                     self.scene.entities.play_event(message)
                 case "chest":
-                    self.inventory_screen.receive_chest(message["slots"])
+                    self.inventory_screen.receive_chest(message["slots"], message["furnace"])
                 case "held":
                     self.inventory_screen.receive_held(message["stack"])
                 case "items":

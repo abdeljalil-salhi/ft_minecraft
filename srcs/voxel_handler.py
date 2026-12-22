@@ -15,6 +15,7 @@ from objects.texturing import (
     is_bed,
     is_chest,
     is_door,
+    is_furnace,
     is_solid,
     is_water,
 )
@@ -335,11 +336,12 @@ class VoxelHandler:
     def use_voxel(self) -> bool:
         """Opens the chest or the door in front of the player... False if there is none."""
         voxel_id = self.voxel_id or 0
-        if not (is_chest(voxel_id) or is_door(voxel_id) or is_bed(voxel_id)):
+        has_window = is_chest(voxel_id) or is_furnace(voxel_id)
+        if not (has_window or is_door(voxel_id) or is_bed(voxel_id)):
             return False
         position = [int(axis) for axis in self.voxel_world_position]
         self.game.network.send({"type": "use", "position": position})
-        if is_chest(voxel_id):
+        if has_window:
             self.game.inventory_screen.wait_chest()
         return True
 

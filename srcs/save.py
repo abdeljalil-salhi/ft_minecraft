@@ -60,15 +60,16 @@ class Save:
         self.database.execute(
             "CREATE TABLE IF NOT EXISTS info (name TEXT PRIMARY KEY, value REAL)"
         )
-        self.database.execute(
-            """
-            CREATE TABLE IF NOT EXISTS chests (
-                x INTEGER, y INTEGER, z INTEGER,  -- Position of the voxel
-                slots TEXT,
-                PRIMARY KEY (x, y, z)
-            ) WITHOUT ROWID
-            """
-        )
+        for table in ("chests", "furnaces"):
+            self.database.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {table} (
+                    x INTEGER, y INTEGER, z INTEGER,  -- Position of the voxel
+                    slots TEXT,
+                    PRIMARY KEY (x, y, z)
+                ) WITHOUT ROWID
+                """
+            )
 
         self.database.execute(
             "CREATE TABLE IF NOT EXISTS drops (id INTEGER PRIMARY KEY, data TEXT)"
@@ -121,37 +122,40 @@ class Save:
         except Error as error:
             print(f"A change could not be saved: {error}")
 
-    def load_chests(self) -> dict[tuple, list]:
-        """Returns the content of the chests: {position: [[voxel id, count] or None, ...]}"""
-        chests = {}
+    def load_contents(self, table: str) -> dict[tuple, list]:
+        """
+        Returns what is in the voxels that contain something: {position: data}. The table is
+        "chests" or "furnaces".
+        """
+        contents = {}
         if self.database is None:
-            return chests
+            return contents
         try:
-            for x, y, z, slots in self.database.execute("SELECT * FROM chests"):
-                chests[x, y, z] = loads(slots)
+            for x, y, z, data in self.database.execute(f"SELECT * FROM {table}"):
+                contents[x, y, z] = loads(data)
         except (Error, ValueError) as error:
-            print(f"The chests could not be read entirely: {error}")
-        return chests
+            print(f"The {table} could not be read entirely: {error}")
+        return contents
 
-    def save_chest(self, position: tuple, slots: str) -> None:
+    def save_content(self, table: str, position: tuple, data: str) -> None:
         if self.database is None:
             return
         try:
             self.database.execute(
-                "INSERT OR REPLACE INTO chests VALUES (?, ?, ?, ?)", (*position, slots)
+                f"INSERT OR REPLACE INTO {table} VALUES (?, ?, ?, ?)", (*position, data)
             )
         except Error as error:
-            print(f"A chest could not be saved: {error}")
+            print(f"The {table} could not be saved: {error}")
 
-    def delete_chest(self, position: tuple) -> None:
+    def delete_content(self, table: str, position: tuple) -> None:
         if self.database is None:
             return
         try:
             self.database.execute(
-                "DELETE FROM chests WHERE x = ? AND y = ? AND z = ?", position
+                f"DELETE FROM {table} WHERE x = ? AND y = ? AND z = ?", position
             )
         except Error as error:
-            print(f"A chest could not be deleted: {error}")
+            print(f"The {table} could not be changed: {error}")
 
     def load_drops(self) -> list:
         """Returns what was given to `save_drops`."""

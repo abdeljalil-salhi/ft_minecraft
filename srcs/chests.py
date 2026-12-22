@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from objects.inventory import Slot, add_to_slots, click_stack
 from objects.items import Item
 from objects.shapes import get_right
-from objects.texturing import CHEST, Texture, is_chest
+from objects.texturing import CHEST, Texture, is_chest, is_furnace
 from srcs.furniture import get_facing
 from srcs.protocol import encode, read_slots
 
@@ -120,7 +120,7 @@ class Chests:
         self.world = server.world
         self.contents: dict[tuple, list] = {
             position: unpack(slots)
-            for position, slots in self.world.save.load_chests().items()
+            for position, slots in self.world.save.load_contents("chests").items()
         }
 
     def get_slots(self, position: tuple) -> list:
@@ -133,7 +133,9 @@ class Chests:
         return self.contents[position]
 
     def save(self, position: tuple) -> None:
-        self.world.save.save_chest(position, dumps(pack(self.contents[position])))
+        self.world.save.save_content(
+            "chests", position, dumps(pack(self.contents[position]))
+        )
 
     def get_parts(self, position: tuple) -> list[tuple]:
         """Returns the positions that form the chest: the left half, then the right one."""
@@ -166,7 +168,7 @@ class Chests:
         stacks = [(s.voxel_id, s.count) for s in self.get_slots(position) if s]
         self.server.drops.add_in_voxel(stacks, position)
         self.contents.pop(position, None)
-        self.world.save.delete_chest(position)
+        self.world.save.delete_content("chests", position)
         if partner is None:
             return []
         self.get_slots(partner)
@@ -176,27 +178,36 @@ class Chests:
     # ---------------------------------------------------------------- Players
 
     def open(self, player: "ServerPlayer", position: tuple) -> None:
+        """Works for the furnaces too, but they are silent."""
+        player.chest = position
+        self.send_content(player)
         if is_chest(self.world.get_voxel(*position)):
-            player.chest = position
-            self.send_content(player)
             self.server.send_event("chest_open", player.id, player.position)
 
     def close(self, player: "ServerPlayer") -> None:
         if player.chest:
+            if is_chest(self.world.get_voxel(*player.chest)):
+                self.server.send_event("chest_close", player.id, player.position)
             player.chest = None
-            self.server.send_event("chest_close", player.id, player.position)
 
     def click(self, player: "ServerPlayer", message: dict) -> None:
         """`slot` is None to put what is held anywhere in the chest."""
         (held,) = unpack(read_slots([message.get("held")]))
         index, is_partial = message.get("slot"), message.get("is_partial") is True
-        if player.chest:
+        if index is not None and type(index) is not int:
+            raise ValueError("unknown slot")
+        if player.chest and is_furnace(self.world.get_voxel(*player.chest)):
+            if index not in (None, 0, 1, 2):
+                raise ValueError("unknown slot")
+            held = self.server.furnaces.click(player.chest, held, index, is_partial)
+            self.update_viewers()
+        elif player.chest:
             parts = self.get_parts(player.chest)
             slots = [slot for part in parts for slot in self.get_slots(part)]
             if index is None:
                 if held:
                     held.count = add_to_slots(slots, held.voxel_id, held.count)
-            elif type(index) is int and 0 <= index < len(slots):
+            elif 0 <= index < len(slots):
                 slots[index], held = click_stack(slots[index], held, is_partial)
             else:
                 raise ValueError("unknown slot")
@@ -215,11 +226,15 @@ class Chests:
                 self.send_content(player)
 
     def send_content(self, player: "ServerPlayer") -> None:
-        """Sends None if the chest doesn't exist anymore."""
-        slots = None
-        if is_chest(self.world.get_voxel(*player.chest)):
+        """For a chest or a furnace. Sends None if it doesn't exist anymore."""
+        slots = furnace = None
+        voxel_id = self.world.get_voxel(*player.chest)
+        if is_furnace(voxel_id):
+            slots = pack(self.server.furnaces.get(player.chest).slots)
+            furnace = self.server.furnaces.get_state(player.chest)
+        elif is_chest(voxel_id):
             parts = self.get_parts(player.chest)
             slots = pack([slot for part in parts for slot in self.get_slots(part)])
         else:
             player.chest = None
-        self.server.send(player, encode({"type": "chest", "slots": slots}))
+        self.server.send(player, encode({"type": "chest", "slots": slots, "furnace": furnace}))

@@ -24,6 +24,27 @@ FOOD = (
     "      ## ",
 )
 FOOD_COLORS = {"h": (222, 160, 96), "m": (184, 112, 56), "d": (134, 74, 36)}
+# In the window of a furnace
+FLAME = (
+    "    o    ",
+    "   oo    ",
+    "   ooo   ",
+    " o oyo o ",
+    " oooyooo ",
+    " ooyyyoo ",
+    " oyywyyo ",
+    "  oywyo  ",
+    "   ooo   ",
+)
+PROGRESS_ARROW = (
+    "            ww    ",
+    "            wwww  ",
+    "wwwwwwwwwwwwwwwww ",
+    "wwwwwwwwwwwwwwwwww",
+    "wwwwwwwwwwwwwwwww ",
+    "            wwww  ",
+    "            ww    ",
+)
 # To dig
 PICKAXE = (
     "            ",
@@ -93,6 +114,8 @@ COLORS = {
     "g": (185, 190, 198),
     "d": (120, 125, 135),
     "b": (140, 95, 50),
+    "o": (238, 120, 28),
+    "y": (255, 214, 84),
 }
 
 

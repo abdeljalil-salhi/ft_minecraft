@@ -19,6 +19,7 @@ from objects.texturing import (
     is_bed,
     is_chest,
     is_door,
+    is_furnace,
     is_plant,
     is_solid,
     is_water,
@@ -38,6 +39,7 @@ from srcs.biomes import get_column
 from srcs.chests import Chests
 from srcs.daytime import START_TIME, get_sun_direction, is_night
 from srcs.drops import Drops
+from srcs.furnaces import Furnaces
 from srcs.furniture import get_other_half, toggle_door
 from srcs.garden import Garden
 from srcs.monsters import ANIMALS, Kind, Monster
@@ -263,6 +265,7 @@ class GameServer:
         self.garden = Garden(self.world)
         self.chests = Chests(self)
         self.beds = Beds(self)
+        self.furnaces = Furnaces(self)
         for (cx, cy, cz), chunk in self.world.edits.items():
             for index, voxel_id in chunk.items():
                 y, rest = divmod(index, CHUNK_SIZE * CHUNK_SIZE)
@@ -499,12 +502,17 @@ class GameServer:
                 continue
             if self.is_ready:
                 old_id = self.world.get_voxel(x, y, z)
-                if player and is_chest(old_id) and not is_chest(voxel_id):
+                if player and (
+                    (is_chest(old_id) and not is_chest(voxel_id)) or is_furnace(old_id)
+                ):
                     refused.append([x, y, z, old_id])  # Only with "dig"
                     continue
                 if is_chest(old_id) or is_chest(voxel_id):
                     has_chest = True
                     halves += self.chests.before_edit((x, y, z), voxel_id)
+                if is_furnace(old_id):
+                    has_chest = True
+                    self.furnaces.before_edit((x, y, z), voxel_id)
             self.world.set_voxel(x, y, z, voxel_id)
             if self.web_map:
                 self.web_map.forget(self.world.locate(x, y, z)[0])
@@ -524,7 +532,7 @@ class GameServer:
     def use(self, player: ServerPlayer, position: tuple) -> None:
         """A right click on something that is not only decorative."""
         voxel_id = self.world.get_voxel(*position)
-        if is_chest(voxel_id):
+        if is_chest(voxel_id) or is_furnace(voxel_id):
             self.chests.open(player, position)
         elif is_door(voxel_id):
             self.edit_voxels(toggle_door(self.world, position))
@@ -684,6 +692,7 @@ class GameServer:
                 (voxel[:3], get_drops(voxel_id))
                 for voxel in voxels
                 if is_chest(voxel_id := self.world.get_voxel(*voxel[:3]))
+                or is_furnace(voxel_id)
                 or (random() < EXPLOSION_DROPS and is_first_half(voxel_id))
             ]
             self.edit_voxels(voxels)
@@ -734,6 +743,7 @@ class GameServer:
             self.update_tnt(delta_time)
             self.drops.update(delta_time)
             self.beds.update(delta_time)
+            self.furnaces.update(delta_time, now)
             self.update_nature(now)
             for player in self.players.values():
                 self.update_portal(player, delta_time)
