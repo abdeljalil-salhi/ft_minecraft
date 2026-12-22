@@ -15,6 +15,7 @@ from settings import (
     WORKER_THREADS,
     WORLD_HEIGHT,
 )
+from srcs.save import Save
 from srcs.voxel_handler import VoxelHandler
 
 if TYPE_CHECKING:
@@ -55,8 +56,9 @@ class World:
         self.chunks: dict[tuple, Chunk] = {}
 
         # Voxels changed by the player: {chunk position: {voxel index: voxel id}}
-        # They are applied again when a forgotten chunk is generated again
-        self.edits: dict[tuple, dict[int, int]] = {}
+        # They are applied again each time a chunk is generated
+        self.save = Save()
+        self.edits: dict[tuple, dict[int, int]] = self.save.load_edits()
 
         self.workers = ThreadPoolExecutor(WORKER_THREADS)
         self.voxel_jobs: dict[tuple, Future] = {}
@@ -242,6 +244,7 @@ class World:
         chunk.voxels[index] = voxel_id
         chunk.is_empty = False
         self.edits.setdefault(position, {})[index] = voxel_id
+        self.save.save_edit(position, index, voxel_id)
 
         # A voxel changes the faces and the AO of the 26 voxels around it. They are all
         # in the same chunk, unless the voxel is on a border
@@ -268,5 +271,6 @@ class World:
             chunk.render()
 
     def stop(self) -> None:
-        """Stops the workers when the game is closed."""
+        """Stops the workers and closes the save, when the game is closed."""
         self.workers.shutdown(cancel_futures=True)
+        self.save.close()

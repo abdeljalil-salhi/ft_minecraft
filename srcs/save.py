@@ -1,0 +1,81 @@
+from os import makedirs, replace
+from sqlite3 import Connection, DatabaseError, Error, OperationalError, connect
+
+from settings import SAVES_DIRECTORY, SEED
+
+
+class Save:
+    """
+    Keeps the voxels changed by the player on the disk, in a SQLite database.
+
+    Only the changes are saved: the rest of the world is always generated the same way
+    from the seed. Each seed has its own file.
+
+    A problem with the file must never stop the game: in the worst case, a warning is
+    printed and the changes are not saved.
+    """
+
+    def __init__(self) -> None:
+        self.path = f"{SAVES_DIRECTORY}/world_{SEED}.db"
+        self.database: Connection = None
+        try:
+            makedirs(SAVES_DIRECTORY, exist_ok=True)
+            try:
+                self.open()
+            except OperationalError:
+                raise  # The file can't be opened or is busy, but it's not broken
+            except DatabaseError:
+                # The file is broken: keep it aside, and start a new one
+                self.close()
+                replace(self.path, f"{self.path}.broken")
+                print(f"Broken save moved to {self.path}.broken")
+                self.open()
+        except (OSError, Error) as error:
+            self.close()
+            print(f"The world will not be saved: {error}")
+
+    def open(self) -> None:
+        # isolation_level=None: each change is written immediately, without `commit()`
+        self.database = connect(self.path, isolation_level=None, timeout=1)
+        # WAL makes the writes much faster, and safe if the game is killed
+        self.database.execute("PRAGMA journal_mode = WAL")
+        self.database.execute("PRAGMA synchronous = NORMAL")
+        self.database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS edits (
+                x INTEGER, y INTEGER, z INTEGER,  -- Chunk position
+                voxel_index INTEGER,              -- Index in the chunk
+                voxel_id INTEGER,
+                PRIMARY KEY (x, y, z, voxel_index)
+            ) WITHOUT ROWID
+            """
+        )
+
+    def load_edits(self) -> dict[tuple, dict[int, int]]:
+        """Returns all the changes: {chunk position: {voxel index: voxel id}}"""
+        edits = {}
+        if self.database is None:
+            return edits
+        try:
+            for x, y, z, index, voxel_id in self.database.execute("SELECT * FROM edits"):
+                edits.setdefault((x, y, z), {})[index] = voxel_id
+        except Error as error:
+            print(f"The save could not be read entirely: {error}")
+        return edits
+
+    def save_edit(self, position: tuple, index: int, voxel_id: int) -> None:
+        """Saves a voxel, replacing its previous change if there was one."""
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "INSERT OR REPLACE INTO edits VALUES (?, ?, ?, ?, ?)",
+                (*position, index, voxel_id),
+            )
+        except Error as error:
+            print(f"A change could not be saved: {error}")
+
+    def close(self) -> None:
+        if self.database is not None:
+            self.database.close()
+            self.database = None
