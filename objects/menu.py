@@ -386,9 +386,11 @@ class Menu:
             ("F", "Fly"),
             ("E / Q" if is_qwerty else "E / A", "Fly up / down"),
             ("Left click", "Dig, place, attack, use"),
-            ("Right click", "Dig or place, light the TNT"),
+            ("Right click", "Dig or place, open, sleep, light"),
             ("Wheel, 1 to 0", "Choose an item"),
             ("C", "Inventory and crafting"),
+            ("G", "Throw an item"),
+            ("Enter", "Chat"),
             ("Tab", "Players"),
             ("F3", "Statistics"),
             ("Esc", "Pause"),
@@ -396,12 +398,12 @@ class Menu:
         unit = self.unit
         top = self.height - 62 * unit
         for i, (name, action) in enumerate(keys):
-            y = top - i * 15 * unit
+            y = top - i * 13 * unit
             x = self.width // 2
             self.add(Label(x - 120 * unit, y, name, is_centered=False))
             self.add(Label(x - 10 * unit, y, action, 1, 0.7, is_centered=False))
         x, _, width, height = self.get_rectangle(0)
-        y = top - len(keys) * 15 * unit - 14 * unit
+        y = top - len(keys) * 13 * unit - 14 * unit
         self.add(Button(x, y, width, height, text="Back", action=self.back))
 
     def build_pause(self) -> None:
