@@ -190,7 +190,7 @@ class Engine:
                 else:
                     self.is_running = False
             if e.type == ACTIVEEVENT:
-                if e.gain and not self.inventory_screen.is_open:
+                if e.gain:
                     mouse.set_visible(False)
                     hide_cursor()
                 else:

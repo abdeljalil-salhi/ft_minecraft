@@ -41,6 +41,23 @@ CUBE = (
     "    gd    ",
 )
 
+CURSOR = (
+    "##         ",
+    "#w#        ",
+    "#ww#       ",
+    "#www#      ",
+    "#wwww#     ",
+    "#wwwww#    ",
+    "#wwwwww#   ",
+    "#wwwwwww#  ",
+    "#wwwwwwww# ",
+    "#wwwww#### ",
+    "#ww#ww#    ",
+    "#w# #ww#   ",
+    "##  #ww#   ",
+    "     ##    ",
+)
+
 COLORS = {
     "#": (22, 14, 14),
     "r": (222, 32, 38),

@@ -4,9 +4,9 @@ from glm import vec4
 from pygame import mouse
 
 from objects.hud import SLOT_SIZE, SLOT_SPACING
+from objects.icons import CURSOR, create_icon
 from objects.inventory import HOTBAR_SIZE, MAX_STACK, Slot
 from objects.items import RECIPES, get_name
-from srcs.utils import hide_cursor, show_cursor
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -30,6 +30,8 @@ class InventoryScreen:
         self.inventory = game.inventory
         self.is_open = False
         self.held: Slot | None = None  # What the cursor is moving
+        self.cursor_x = self.cursor_y = 0.0
+        self.cursor_image = game.textures.create_image(create_icon(CURSOR, 2))
 
         self.rows = len(self.inventory.slots) // HOTBAR_SIZE
         recipe_rows = -(-len(RECIPES) // RECIPE_COLUMNS)
@@ -40,18 +42,23 @@ class InventoryScreen:
 
     def toggle(self) -> None:
         self.is_open = not self.is_open
-        if self.is_open:
-            mouse.set_visible(True)
-            show_cursor()
-            mouse.set_pos(self.hud.width // 2, self.hud.height // 2)
-        else:
-            if self.held:
-                self.inventory.add(self.held.voxel_id, self.held.count)
-                self.held = None
-            mouse.set_visible(False)
-            hide_cursor()
-            mouse.set_pos(self.hud.width // 2, self.hud.height // 2)
-            mouse.get_rel()  # Forget this movement, else the camera would turn
+        self.cursor_x, self.cursor_y = self.hud.width / 2, self.hud.height / 2
+        mouse.get_rel()  # Forget the previous movement
+        if not self.is_open and self.held:
+            self.inventory.add(self.held.voxel_id, self.held.count)
+            self.held = None
+
+    def update(self) -> None:
+        """
+        Moves the cursor. Called every frame while the window is open.
+
+        The game has its own cursor instead of the one of the system: in fullscreen, the
+        screen can have another size than the image, and they would not be aligned.
+        """
+        dx, dy = mouse.get_rel()
+        self.cursor_x = min(max(self.cursor_x + dx, 0), self.hud.width - 1)
+        # The mouse goes from top to bottom, but the HUD from bottom to top
+        self.cursor_y = min(max(self.cursor_y - dy, 0), self.hud.height - 1)
 
     # ---------------------------------------------------------------- Positions
 
@@ -69,9 +76,8 @@ class InventoryScreen:
         return x, self.y + self.height - PADDING - 40 - (row + 1) * RECIPE_HEIGHT
 
     def get_cursor(self) -> tuple[int, int]:
-        """Position of the mouse, from the bottom of the screen like the rest."""
-        x, y = mouse.get_pos()
-        return x, self.hud.height - y
+        """Position of the end of the arrow, in the coordinates of the HUD."""
+        return int(self.cursor_x), int(self.cursor_y)
 
     def find_slot(self, x: int, y: int) -> int | None:
         for i in range(len(self.inventory.slots)):
@@ -164,6 +170,8 @@ class InventoryScreen:
             hud.render_item(x - SLOT_SIZE // 2, y - SLOT_SIZE // 2, self.held)
         elif hovered:
             hud.render_text(x, y + 14, get_name(hovered), 26)
+        # The end of the arrow is its top-left corner
+        hud.render_image(x, y - self.cursor_image.height, self.cursor_image)
 
     def render_recipe(self, index: int, recipe: tuple, is_hovered: bool) -> None:
         """Renders the ingredients, then the result."""

@@ -159,13 +159,13 @@ class Player(Camera):
         Re-centers the mouse to the screen after reading input.
         """
         if self.game.inventory_screen.is_open:
-            return
-        mouse_dx, mouse_dy = mouse.get_rel()
-
-        if mouse_dx:
-            self.rotate_yaw(delta_x=mouse_dx * MOUSE_SENSITIVITY)
-        if mouse_dy:
-            self.rotate_pitch(delta_y=mouse_dy * MOUSE_SENSITIVITY)
+            self.game.inventory_screen.update()
+        else:
+            mouse_dx, mouse_dy = mouse.get_rel()
+            if mouse_dx:
+                self.rotate_yaw(delta_x=mouse_dx * MOUSE_SENSITIVITY)
+            if mouse_dy:
+                self.rotate_pitch(delta_y=mouse_dy * MOUSE_SENSITIVITY)
 
         # Reset mouse position to center of screen for continuous input
         mouse.set_pos(self.window_x * 0.5, self.window_y * 0.5)
