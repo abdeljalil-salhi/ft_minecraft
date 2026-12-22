@@ -6,7 +6,7 @@ they only depend on the position and the seed, and can go over several chunks.
 from numba import njit
 from numpy import empty, ndarray
 
-from objects.texturing import CHEST, Texture
+from objects.texturing import BED, CHEST, DOOR, Texture
 from settings import CHUNK_AREA, CHUNK_SIZE, SEA_LEVEL
 from srcs.biomes import Biome, get_column
 from srcs.noise import random3
@@ -281,6 +281,14 @@ def add_house(
         place(voxels, wx, wy, wz, x + door_side, y, back, chest + 2)
     else:
         place(voxels, wx, wy, wz, x, y, back, chest)
+
+    # The door, and a bed along the wall on its left. See objects/shapes.py for their ids
+    door = DOOR + (12 if door_side == 1 else 8)
+    for i in range(2):
+        place(voxels, wx, wy, wz, x, y + i, z + door_side * size, door + i)
+    bed = BED + (4 if door_side == 1 else 6)
+    for i in range(2):
+        place(voxels, wx, wy, wz, x - inside, y, z + door_side * (inside - i), bed + i)
 
 
 @njit(cache=True)

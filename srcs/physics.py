@@ -3,6 +3,7 @@ from typing import Protocol
 
 from glm import dvec3, ivec3, length
 
+from objects.shapes import BOXES, is_inside_shape
 from objects.texturing import FIRST_NON_SOLID, is_solid, is_water
 from settings import COLLISION_MARGIN, MAX_MOVE_STEP
 
@@ -25,6 +26,24 @@ def get_ground(world: VoxelSource, position: dvec3, width: float) -> int:
         if is_solid(voxel_id):
             return voxel_id
     return 0
+
+
+def overlaps(box: tuple, corner: tuple, box_min: dvec3, box_max: dvec3) -> bool:
+    """Checks if a body touches a voxel that is not a full cube (see objects/shapes.py)."""
+    return all(
+        corner[axis] + box[axis] / 16 < box_max[axis]
+        and corner[axis] + box[axis + 3] / 16 > box_min[axis]
+        for axis in range(3)
+    )
+
+
+def is_solid_at(world: VoxelSource, position: dvec3) -> bool:
+    """Checks if a point is inside of something solid."""
+    x, y, z = (floor(axis) for axis in position)
+    voxel_id = world.get_voxel(x, y, z)
+    return is_solid(voxel_id) and is_inside_shape(
+        voxel_id, position.x - x, position.y - y, position.z - z
+    )
 
 
 class Body:
@@ -66,7 +85,11 @@ class Body:
         for i in range(i_min, i_max + 1):
             for j in range(j_min, j_max + 1):
                 for k in range(k_min, k_max + 1):
-                    if is_solid(self.world.get_voxel(i, j, k)):
+                    voxel_id = self.world.get_voxel(i, j, k)
+                    if not is_solid(voxel_id):
+                        continue
+                    box = BOXES.get(voxel_id)
+                    if box is None or overlaps(box, (i, j, k), box_min, box_max):
                         return False
         return True
 
@@ -129,6 +152,15 @@ class Body:
             can_reach = contact <= self.position[axis]
         if can_reach:
             new_position[axis] = contact
+            if self.is_position_valid(new_position):
+                self.position = new_position
+                return True
+        # Something smaller than a voxel is before: get closer and closer to it
+        step = distance
+        for _ in range(7):
+            step /= 2
+            new_position = dvec3(self.position)
+            new_position[axis] += step
             if self.is_position_valid(new_position):
                 self.position = new_position
         return True

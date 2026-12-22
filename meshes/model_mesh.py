@@ -12,8 +12,18 @@ from objects.icons import (
     ITEM_ICONS,
     create_icon,
 )
-from objects.items import ITEM_IDS, Item
-from objects.texturing import LIGHTS, is_chest, is_plant
+from objects.items import ITEM_IDS, get_key
+from objects.texturing import (
+    BED,
+    CHEST,
+    DOOR,
+    FURNACE,
+    FURNITURE_ROW,
+    LIGHTS,
+    WOOL,
+    WOOL_ROW,
+    is_plant,
+)
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -76,8 +86,8 @@ class ModelMesh:
             return self.build_image(create_icon(HELD_ARROW, 1))
         if model == STRING:
             return self.build_box((1, 1, 1), lambda *_: (236, 236, 236))
-        if model in ITEM_IDS:
-            rows, colors = ITEM_ICONS[Item(model).name]
+        if model in ITEM_IDS or model in (DOOR, BED):
+            rows, colors = ITEM_ICONS[get_key(model)]
             return self.build_image(create_icon(rows, 1, colors))
         if is_plant(model):
             return self.build_image(self.get_texture(model, 1))
@@ -86,7 +96,8 @@ class ModelMesh:
     def get_texture(self, voxel_id: int, column: int) -> Surface:
         """Column 0 is the bottom of the voxel, 1 its sides and 2 its top."""
         size = self.atlas.get_width() // 3
-        square = Rect(column * size, voxel_id * size, size, size)
+        row = WOOL_ROW if voxel_id == WOOL else voxel_id
+        square = Rect(column * size, row * size, size, size)
         return transform.scale(self.atlas.subsurface(square), (PIXELS, PIXELS))
 
     # ---------------------------------------------------------------- Shapes
@@ -123,8 +134,13 @@ class ModelMesh:
 
     def build_voxel(self, voxel_id: int) -> list:
         textures = [self.get_texture(voxel_id, column) for column in range(3)]
-        # A chest has a single front
-        side = self.get_texture(voxel_id + 1, 0) if is_chest(voxel_id) else textures[1]
+        side = textures[1]
+        # These ones have a single front, and the same image on their other sides
+        if voxel_id == CHEST:
+            side = self.get_texture(CHEST + 1, 0)
+        elif voxel_id == FURNACE:
+            front, side = (self.get_texture(FURNITURE_ROW + row, column) for row, column in ((2, 2), (3, 1)))
+            textures = [side, front, side]
 
         def get_color(axis: int, axis_side: int, i: int, j: int) -> tuple:
             if axis == 1:

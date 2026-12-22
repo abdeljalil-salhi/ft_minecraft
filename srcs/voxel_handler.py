@@ -4,7 +4,20 @@ from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
 from objects.items import Item
-from objects.texturing import FIRST_PLANT, SOILS, Texture, is_chest, is_solid, is_water
+from objects.shapes import is_ray_blocked
+from objects.texturing import (
+    BED,
+    DOOR,
+    FIRST_PLANT,
+    FURNACE,
+    SOILS,
+    Texture,
+    is_bed,
+    is_chest,
+    is_door,
+    is_solid,
+    is_water,
+)
 from objects.tools import get_dig_time
 from settings import (
     CHUNK_AREA,
@@ -13,6 +26,7 @@ from settings import (
     MAX_RAY_DISTANCE,
 )
 from srcs.chests import place_chest
+from srcs.furniture import place_furniture
 from srcs.torches import can_hold_torch
 
 
@@ -122,7 +136,7 @@ class VoxelHandler:
             is_source = result[0] == Texture.WATER.value
             if result[0] and (
                 not is_water(result[0]) or (is_source and stops_on_source)
-            ):
+            ) and self.is_visible(int(result[0]), current_voxel_position, eye_position):
                 (
                     self.voxel_id,
                     self.voxel_index,
@@ -164,6 +178,10 @@ class VoxelHandler:
 
         return False
 
+    def is_visible(self, voxel_id: int, position: ivec3, eye: dvec3) -> bool:
+        """Checks if the ray touches a voxel that is smaller than a cube, like a door."""
+        return is_ray_blocked(voxel_id, eye - dvec3(position), self.game.player.forward)
+
     def add_voxel(self) -> None:
         if self.voxel_id:
             position = self.voxel_world_position + self.voxel_normal
@@ -188,13 +206,22 @@ class VoxelHandler:
             if is_solid(self.new_voxel_id) and self.game.player.is_touching_voxel(position):
                 return
 
-            self.game.mixer.play("put", volume=0.5)
-            if is_chest(self.new_voxel_id):
+            if self.new_voxel_id in (DOOR, BED, FURNACE):
+                voxels = place_furniture(
+                    self.world, tuple(position), self.new_voxel_id, self.game.player.yaw
+                )
+                if not voxels or any(
+                    self.game.player.is_touching_voxel(ivec3(*voxel[:3])) for voxel in voxels
+                ):
+                    return
+                self.world.set_own_voxels(voxels)
+            elif is_chest(self.new_voxel_id):
                 self.world.set_own_voxels(
                     place_chest(self.world, tuple(position), self.game.player.yaw)
                 )
             else:
                 self.world.set_voxel(tuple(position), self.new_voxel_id)
+            self.game.mixer.play("put", volume=0.5)
             self.inventory.use_selected_item()
             self.new_voxel_id = self.inventory.get_selected_voxel()
 
@@ -305,13 +332,15 @@ class VoxelHandler:
         self.game.network.send({"type": "light", "position": position})
         return True
 
-    def open_chest(self) -> bool:
-        """Opens the chest in front of the player. False if there is none."""
-        if not is_chest(self.voxel_id or 0):
+    def use_voxel(self) -> bool:
+        """Opens the chest or the door in front of the player... False if there is none."""
+        voxel_id = self.voxel_id or 0
+        if not (is_chest(voxel_id) or is_door(voxel_id) or is_bed(voxel_id)):
             return False
-        self.game.inventory_screen.ask_chest(
-            [int(axis) for axis in self.voxel_world_position]
-        )
+        position = [int(axis) for axis in self.voxel_world_position]
+        self.game.network.send({"type": "use", "position": position})
+        if is_chest(voxel_id):
+            self.game.inventory_screen.wait_chest()
         return True
 
     def switch_interaction_mode(self) -> None:

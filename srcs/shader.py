@@ -6,11 +6,15 @@ from numpy import array
 from objects.texturing import (
     CHEST,
     CLOUD_SCALE,
+    DOOR,
+    FURNITURE_ROW,
     SKYBOX_COLOR,
     SKY_LIGHT,
     SUN_DIRECTION,
     SUN_LIGHT,
     UNDERWATER_DISTANCE,
+    WOOL,
+    WOOL_ROW,
 )
 from objects.texturing import Texture as VoxelTexture
 from settings import CHUNK_SIZE, SSAO_SAMPLES
@@ -20,7 +24,15 @@ if TYPE_CHECKING:
     from meshes.hud_item_mesh import HUDItemMesh
 
 
-TORCH_ID = VoxelTexture.TORCH.value
+# Replaced by their values in the shaders
+VOXEL_CONSTANTS = {
+    "TORCH_ID": VoxelTexture.TORCH.value,
+    "CHEST_ID": CHEST,
+    "WOOL_ID": WOOL,
+    "DOOR_ID": DOOR,
+    "FURNITURE_ROW": FURNITURE_ROW,
+    "WOOL_ROW": WOOL_ROW,
+}
 
 
 class Shader:
@@ -297,9 +309,9 @@ class Shader:
             vertex_shader = vertex_shader.replace("#include shapes.glsl", f.read())
         # The size of an array has to be written in the shader itself
         fragment_shader = fragment_shader.replace("SSAO_SAMPLES", str(SSAO_SAMPLES))
-        vertex_shader = vertex_shader.replace("TORCH_ID", str(TORCH_ID))
-        vertex_shader = vertex_shader.replace("CHEST_ID", str(CHEST))
-        fragment_shader = fragment_shader.replace("CHEST_ID", str(CHEST))
+        for name, value in VOXEL_CONSTANTS.items():
+            vertex_shader = vertex_shader.replace(name, str(value))
+            fragment_shader = fragment_shader.replace(name, str(value))
 
         return self.context.program(
             vertex_shader=vertex_shader, fragment_shader=fragment_shader

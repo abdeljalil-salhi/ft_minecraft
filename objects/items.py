@@ -6,7 +6,19 @@ can't be placed in the world. Also what the voxels give when dug, and the crafti
 from enum import Enum
 from random import random
 
-from objects.texturing import CHEST, Texture, is_chest
+from objects.texturing import (
+    BED,
+    CHEST,
+    DOOR,
+    FURNACE,
+    VOXEL_IDS,
+    Texture,
+    is_bed,
+    is_chest,
+    is_door,
+    is_furnace,
+    is_plant,
+)
 
 
 class Item(Enum):
@@ -95,6 +107,8 @@ RECIPES = [
     ((Texture.OAK_PLANK.value, 4), {Texture.BIRCH_WOOD.value: 1}),
     ((Item.STICK.value, 4), {Texture.OAK_PLANK.value: 2}),
     ((Texture.CHEST.value, 1), {Texture.OAK_PLANK.value: 8}),
+    ((DOOR, 3), {Texture.OAK_PLANK.value: 6}),
+    ((BED, 1), {Texture.WOOL.value: 3, Texture.OAK_PLANK.value: 3}),
     ((Texture.TORCH.value, 4), {Item.STICK.value: 1, Item.COAL.value: 1}),
     ((Texture.STONE_BRICKS.value, 4), {Texture.COBBLESTONE.value: 4}),
     ((Texture.BRICKS.value, 4), {Texture.TERRACOTTA.value: 4}),
@@ -137,17 +151,37 @@ def get_max_stack(id: int) -> int:
 
 def is_item(id: int) -> bool:
     """Checks if an id exists in the inventory."""
-    return 1 <= id <= len(Texture) or id in ITEM_IDS
+    return id in VOXEL_IDS or id in ITEM_IDS
+
+
+def is_flat(id: int) -> bool:
+    """Checks if it's displayed as an image, and not as a cube."""
+    return id in ITEM_IDS or is_plant(id) or id in (DOOR, BED)
+
+
+def get_item_id(voxel_id: int) -> int:
+    """Returns the id in the inventory: many voxels are only another direction of it."""
+    for is_kind, id in (
+        (is_chest, CHEST),
+        (is_door, DOOR),
+        (is_bed, BED),
+        (is_furnace, FURNACE),
+    ):
+        if is_kind(voxel_id):
+            return id
+    return voxel_id
+
+
+def get_key(id: int) -> str:
+    return (Item if id in ITEM_IDS else Texture)(id).name
 
 
 def get_name(id: int) -> str:
-    name = (Item if id in ITEM_IDS else Texture)(id).name
-    return name.replace("_", " ").capitalize()
+    return get_key(id).replace("_", " ").capitalize()
 
 
 def get_drops(voxel_id: int) -> list[tuple[int, int]]:
     """Returns what a voxel gives when it's dug: [(id, count), ...]"""
-    if is_chest(voxel_id):
-        voxel_id = CHEST  # The other ids are its directions
+    voxel_id = get_item_id(voxel_id)
     drops = DROPS.get(voxel_id, [(voxel_id, 1, 1.0)])
     return [(id, count) for id, count, chance in drops if random() < chance]

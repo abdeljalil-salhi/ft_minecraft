@@ -9,7 +9,17 @@ from zlib import compress, crc32
 from numba import njit
 from numpy import array, ndarray, uint8, zeros
 
-from objects.texturing import CHEST, LAST_CHEST, Texture
+from objects.texturing import (
+    BED,
+    CHEST,
+    DOOR,
+    FURNACE,
+    FURNITURE_ROW,
+    LAST_VOXEL,
+    WOOL,
+    WOOL_ROW,
+    Texture,
+)
 from objects.voxels import build_voxels
 from settings import CHUNK_AREA, CHUNK_SIZE, WORLD_HEIGHT
 from srcs.biomes import NETHER_X
@@ -31,10 +41,15 @@ def load_colors() -> ndarray:
 
     atlas = image.load("assets/textures.png")
     size = atlas.get_width() // 3
-    colors = zeros((LAST_CHEST + 1, 3), dtype="float64")
+    colors = zeros((LAST_VOXEL + 1, 3), dtype="float64")
     for voxel_id in range(1, len(colors)):
-        row = min(voxel_id, CHEST)  # All the chests have the same color
-        top = atlas.subsurface((2 * size, row * size, size, size))
+        row, column = voxel_id, 2
+        if voxel_id >= CHEST:  # All its directions have the same color
+            tile = {WOOL: WOOL_ROW * 3 + 2, BED: FURNITURE_ROW * 3 + 4}
+            tile |= {DOOR: FURNITURE_ROW * 3 + 3, FURNACE: FURNITURE_ROW * 3 + 11}
+            first = max((id for id in tile if id <= voxel_id), default=None)
+            row, column = divmod(tile.get(first, CHEST * 3 + 2), 3)
+        top = atlas.subsurface((column * size, row * size, size, size))
         colors[voxel_id] = transform.average_color(top, consider_alpha=True)[:3]
     return colors
 

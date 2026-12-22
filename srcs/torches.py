@@ -1,4 +1,5 @@
 from objects.texturing import FIRST_PLANT, LIGHTS, Texture, is_solid
+from srcs.furniture import get_other_half, is_broken
 
 TORCH = Texture.TORCH.value
 
@@ -17,7 +18,7 @@ def can_hold_torch(world, x: int, y: int, z: int) -> bool:
 def get_fallen(world, x: int, y: int, z: int) -> list[tuple]:
     """
     Returns what nothing holds anymore, after removing this voxel: the torches around it,
-    and the plant above it.
+    the plant or the door above it, and the other half of a door or a bed.
     """
     positions = [(x - dx, y - dy, z - dz) for dx, dy, dz in HOLDERS]
     fallen = [
@@ -27,6 +28,14 @@ def get_fallen(world, x: int, y: int, z: int) -> list[tuple]:
     ]
     if FIRST_PLANT <= world.get_voxel(x, y + 1, z) < Texture.PORTAL.value:
         fallen.append((x, y + 1, z))
+    # The other half of a door or a bed, or the door that was standing here
+    for dx, dy, dz in NEIGHBORS:
+        position = x + dx, y + dy, z + dz
+        if is_broken(world, position):
+            fallen.append(position)
+            other, other_id = get_other_half(position, world.get_voxel(*position))
+            if world.get_voxel(*other) == other_id:
+                fallen.append(other)
     return fallen
 
 

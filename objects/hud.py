@@ -8,9 +8,9 @@ from pygame import SRCALPHA, Rect, Surface, draw, image, transform
 from meshes.hud_item_mesh import HUDItemMesh
 from objects.icons import AIM, CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
-from objects.items import ITEM_IDS, Item, get_name
+from objects.items import ITEM_IDS, Item, get_key, get_name
 from objects.tools import can_harvest, get_needed_tool
-from objects.texturing import is_plant, Texture
+from objects.texturing import BED, DOOR, Texture, is_bed, is_plant
 from srcs.biomes import Biome, get_column
 from srcs.daytime import get_clock
 
@@ -55,6 +55,7 @@ class HUD:
         self.selected = None  # Slot and voxel, to know when they change
         self.name_end = 0.0  # Time when the name of the voxel disappears
         self.death_end = 0.0
+        self.sleep = 0.0  # Darkness of the screen, up to 1
         self.messages: list[tuple[str, float]] = []  # With the time when they disappear
 
         self.create_images()
@@ -111,8 +112,8 @@ class HUD:
         if voxel_id in self.item_images:
             return self.item_images[voxel_id]
 
-        if voxel_id in ITEM_IDS:
-            rows, colors = ITEM_ICONS[Item(voxel_id).name]
+        if voxel_id in ITEM_IDS or voxel_id in (DOOR, BED):
+            rows, colors = ITEM_ICONS[get_key(voxel_id)]
             icon = create_icon(rows, 1, colors)
             icon = transform.scale(icon, (ICON_SIZE, ICON_SIZE))
             result = self.game.textures.create_image(icon)
@@ -194,6 +195,7 @@ class HUD:
                 texture=self.hurt_image,
                 opacity=min(self.player.hurt_time * 2, 0.6),
             )
+        self.render_sleep()
         if self.is_in_portal():
             color = vec4(0.45, 0.1, 0.8, 0.35 + 0.1 * sin(self.game.time * 6))
             self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
@@ -208,6 +210,19 @@ class HUD:
             self.render_stats()
         if self.game.time < self.death_end:
             self.render_death()
+
+    def render_sleep(self) -> None:
+        """Everything becomes dark while sleeping, and comes back slowly in the morning."""
+        delta_time = min(self.game.delta_time * 0.001, 0.1)
+        if self.player.is_sleeping:
+            self.sleep = min(self.sleep + delta_time / 2, 1.0)
+        else:
+            self.sleep = max(self.sleep - delta_time / 1.2, 0.0)
+        if self.sleep > 0:
+            color = vec4(0.01, 0.01, 0.04, 0.96 * self.sleep)
+            self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
+        if self.player.is_sleeping:
+            self.render_text(self.width / 2, self.height * 0.3, "Move to wake up", 28)
 
     def is_in_portal(self) -> bool:
         x, y, z = (floor(axis) for axis in self.player.position)
@@ -283,6 +298,8 @@ class HUD:
         text = None
         if voxel_id == Texture.TNT.value and not self.game.scene.hand.has_bow():
             text = "Right click to light"
+        elif is_bed(voxel_id):
+            text = "Right click to sleep"
         elif handler.is_digging and not can_harvest(
             voxel_id, self.game.inventory.get_selected_item()
         ):

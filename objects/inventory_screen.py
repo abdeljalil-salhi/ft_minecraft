@@ -80,9 +80,9 @@ class InventoryScreen:
 
     # ---------------------------------------------------------------- Chests
 
-    def ask_chest(self, position: list) -> None:
+    def wait_chest(self) -> None:
+        """Must be called after a click on a chest: the server will send what it contains."""
         self.is_asking = True
-        self.game.network.send({"type": "chest_open", "position": position})
 
     def receive_chest(self, slots: list | None) -> None:
         """The content of the chest: when it opens, then each time someone changes it."""

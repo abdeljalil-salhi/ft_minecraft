@@ -9,6 +9,7 @@ from math import cos, pi, sin
 from glm import normalize, vec3
 
 START_TIME = 0.3  # When a new world begins: in the morning
+MORNING = 0.27  # When the players wake up
 TILT = 0.35  # The sun is never exactly above us: there is always a bit of shadow
 
 

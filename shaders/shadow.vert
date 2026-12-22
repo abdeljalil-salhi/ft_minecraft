@@ -25,8 +25,7 @@ void main()
         (packed_data >> 14u) & 63u
     );
     voxel_id = int((packed_data >> 6u) & 255u);
-    if (voxel_id >= CHEST_ID)
-        position = get_chest_position(position, light);
+    position = get_shape_position(position, voxel_id, light);
     uv = plant_uv[gl_VertexID % 6];
     gl_Position = matrix_light * vec4(position + offset, 1.0);
     // A torch gives light, and doesn't have any shadow: put it out of the map

@@ -3,8 +3,8 @@ from typing import TYPE_CHECKING
 
 from glm import dvec3, length
 
-from objects.texturing import is_solid
 from settings import GRAVITY
+from srcs.physics import is_solid_at
 
 if TYPE_CHECKING:
     from srcs.game_server import GameServer
@@ -69,8 +69,7 @@ class Arrow:
             self.pitch = atan2(self.velocity.y, hypot(self.velocity.x, self.velocity.z))
 
     def is_in_voxel(self) -> bool:
-        x, y, z = (floor(axis) for axis in self.position)
-        return y < 0 or is_solid(self.server.world.get_voxel(x, y, z))
+        return self.position.y < 0 or is_solid_at(self.server.world, self.position)
 
     def hit_monster(self) -> bool:
         for monster in self.server.monsters.values():

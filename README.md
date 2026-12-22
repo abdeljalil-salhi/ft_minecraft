@@ -90,6 +90,10 @@ the inventory.
   inventory and the chest. 2 chests next to each other, with the same direction, become a
   large one: 54 slots instead of 27. What a chest contains falls on the ground when
   it's destroyed. The houses of the villages have some, with a few items inside
+- **Door** (6 planks give 3): right click to open and close it. The monsters can't open it
+- **Bed** (3 wool and 3 planks): right click to sleep until the morning, if no monster is close.
+  In multiplayer, everyone has to sleep. You come back there after dying. The houses of the
+  villages have a door and a bed
 - **Portal**: stand in it to go to the Nether, and to come back
 
 | Key (AZERTY) | Action |
@@ -98,7 +102,7 @@ the inventory.
 | Space | Jump, swim up |
 | F, then E / A | Fly, up / down |
 | Left click | Attack, dig (hold it), place, or use the selected item |
-| Right click | Switch between digging and placing, light the TNT, or open a chest |
+| Right click | Switch between digging and placing, light the TNT, or use a chest, a door, a bed |
 | Wheel, 1 to 0 | Choose a voxel |
 | G | Throw the selected item |
 | C | Inventory and crafting |

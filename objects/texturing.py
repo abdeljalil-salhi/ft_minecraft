@@ -88,6 +88,11 @@ class Texture(Enum):
     PORTAL = 64
     TORCH = 65
     CHEST = 66
+    # The ids in between are other directions of the previous one (see objects/shapes.py)
+    WOOL = 78
+    DOOR = 79
+    BED = 95
+    FURNACE = 103
 
 
 # The voxels from this one are not solid: they don't hide the faces behind them, and the
@@ -99,6 +104,17 @@ FIRST_PLANT = Texture.TALL_GRASS.value
 # an id for each direction and each part of a large chest (see srcs/chests.py)
 CHEST = Texture.CHEST.value
 LAST_CHEST = CHEST + 11
+
+WOOL = Texture.WOOL.value  # A normal cube, unlike all the others after FIRST_NON_SOLID
+DOOR = Texture.DOOR.value
+BED = Texture.BED.value
+FURNACE = Texture.FURNACE.value
+LAST_VOXEL = FURNACE + 7
+
+VOXEL_IDS = {voxel.value for voxel in Texture}  # Those that can be in the inventory
+# Lines of assets/textures.png, when it's not the id of the voxel: 3 images on each one
+FURNITURE_ROW = CHEST + 4
+WOOL_ROW = FURNITURE_ROW + 4
 
 LEAVES = (
     Texture.NORMAL_LEAVES.value,
@@ -113,6 +129,7 @@ LIGHTS = {
     Texture.GLOWSTONE.value: 15,
     Texture.TORCH.value: 14,
     Texture.PORTAL.value: 11,
+    **{FURNACE + facing * 2 + 1: 13 for facing in range(4)},  # When it's lit
 }
 
 # Where the seeds and the saplings can be planted
@@ -146,15 +163,29 @@ VOXEL_STEP_SOUNDS = {
     voxel.value: sound for sound, voxels in STEP_SOUNDS.items() for voxel in voxels
 }
 VOXEL_STEP_SOUNDS.update({id: "wood" for id in range(CHEST, LAST_CHEST + 1)})
+VOXEL_STEP_SOUNDS.update({id: "wood" for id in range(DOOR, FURNACE)})
+VOXEL_STEP_SOUNDS.update({id: "stone" for id in range(FURNACE, LAST_VOXEL + 1)})
 
 
 def is_solid(voxel_id: int) -> bool:
     """Checks if a voxel blocks the player: not air, water or a plant."""
-    return 0 < voxel_id < FIRST_NON_SOLID or is_chest(voxel_id)
+    return 0 < voxel_id < FIRST_NON_SOLID or voxel_id >= CHEST
 
 
 def is_chest(voxel_id: int) -> bool:
     return CHEST <= voxel_id <= LAST_CHEST
+
+
+def is_door(voxel_id: int) -> bool:
+    return DOOR <= voxel_id < BED
+
+
+def is_bed(voxel_id: int) -> bool:
+    return BED <= voxel_id < FURNACE
+
+
+def is_furnace(voxel_id: int) -> bool:
+    return FURNACE <= voxel_id <= LAST_VOXEL
 
 
 def is_plant(voxel_id: int) -> bool:

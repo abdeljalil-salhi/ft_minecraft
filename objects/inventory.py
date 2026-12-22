@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from objects.items import STARTING_ITEMS, get_max_stack
-from objects.texturing import Texture
+from objects.texturing import VOXEL_IDS
 from srcs.protocol import MAX_SLOTS
 
 if TYPE_CHECKING:
@@ -110,7 +110,7 @@ class Inventory:
     def get_selected_voxel(self) -> int:
         """Same as `get_selected_item`, but 0 if it can't be placed in the world."""
         id = self.get_selected_item()
-        return id if id <= len(Texture) else 0
+        return id if id in VOXEL_IDS else 0
 
     def add(self, voxel_id: int, count: int = 1) -> bool:
         """

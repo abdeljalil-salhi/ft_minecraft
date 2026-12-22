@@ -3,7 +3,18 @@ from glm import vec3
 from numpy import array, empty, int64, ndarray, zeros
 
 from meshes.light import EMISSION, LIGHT_MARGIN, OPACITY, STOPS, compute_light
-from objects.texturing import CHEST, FIRST_NON_SOLID, FIRST_PLANT, LAST_CHEST, Texture
+from objects.shapes import BOX_ARRAY, RIGHTS
+from objects.texturing import (
+    BED,
+    CHEST,
+    DOOR,
+    FIRST_NON_SOLID,
+    FIRST_PLANT,
+    FURNACE,
+    LAST_CHEST,
+    WOOL,
+    Texture,
+)
 from settings import CHUNK_SIZE, CHUNK_VOLUME
 
 WATER = Texture.WATER.value
@@ -236,7 +247,7 @@ def is_void(local_position: tuple, voxels: ndarray) -> bool:
 
     # + 1 because of the border
     voxel_id = voxels[y + 1, z + 1, x + 1]
-    return voxel_id == 0 or voxel_id >= FIRST_NON_SOLID
+    return voxel_id == 0 or (voxel_id >= FIRST_NON_SOLID and voxel_id != WOOL)
 
 
 @njit(cache=True)
@@ -423,6 +434,78 @@ def add_chest(
 
 
 @njit(cache=True)
+def get_furniture_tile(voxel_id: int, face_id: int) -> tuple:
+    """
+    Returns the image to use on a face of a door, a bed or a furnace, or -1 if it's never
+    visible, and how many times it's turned by 90 degrees. The images are after the ones of the
+    chests: see `furniture` in tools/make_textures.py.
+    """
+    if voxel_id >= FURNACE:
+        facing, is_lit = 2 + (voxel_id - FURNACE) // 2, (voxel_id - FURNACE) % 2
+        if face_id < 2:
+            return 11, 0
+        return (8 + is_lit if face_id == facing else 10), 0
+
+    if voxel_id >= BED:
+        facing, is_head = 2 + (voxel_id - BED) // 2, (voxel_id - BED) % 2
+        if face_id == 0:
+            return 4 + is_head, (3, 1, 2, 0)[facing - 2]
+        if face_id == 1:
+            return 3, 0
+        # Between the 2 halves
+        if face_id == (facing ^ 1 if is_head else facing):
+            return -1, 0
+        return 6 + is_head, 0
+
+    facing, state = 2 + (voxel_id - DOOR) // 4, (voxel_id - DOOR) % 4
+    is_open, is_top = state >= 2, state % 2
+    if face_id == (1 if is_top else 0):
+        return -1, 0  # Between the 2 halves
+    right = RIGHTS[facing - 2]
+    # The outside of the door, that has its handle on the left. It turns when it opens
+    outside = right ^ 1 if is_open else facing
+    if face_id == outside:
+        return (2 if is_top else 0), 0
+    if face_id == outside ^ 1:
+        return (2 if is_top else 1), 0
+    return 3, 0
+
+
+@njit(cache=True)
+def add_furniture(
+    vertex_data: ndarray, index: int, x: int, y: int, z: int, voxel_id: int, light: int
+) -> int:
+    """
+    Adds a door, a bed or a furnace: the box of objects/shapes.py. The positions of the vertices
+    are whole numbers, so what is missing is after the light: 4 bits for each axis, in pixels,
+    then the image (4 bits).
+    """
+    box = BOX_ARRAY[voxel_id]
+    for face_id in range(6):
+        tile, turns = get_furniture_tile(voxel_id, face_id)
+        if tile == -1:
+            continue
+        # Only the front of a furnace shines
+        level = SHINING | light if tile == 9 else light
+        for corner in FACE_TRIANGLES[face_id]:
+            cx, cy, cz = FACE_CORNERS[face_id, (corner + turns) % 4]
+            px, py, pz = box[cx * 3], box[1 + cy * 3], box[2 + cz * 3]
+            shape = px % 16 | (py % 16) << 4 | (pz % 16) << 8 | tile << 12
+            vertex_data[index] = pack_data(
+                x + px // 16,
+                y + py // 16,
+                z + pz // 16,
+                voxel_id,
+                face_id,
+                3,
+                0,
+                level | shape << 16,
+            )
+            index += 1
+    return index
+
+
+@njit(cache=True)
 def group_by_face(vertex_data: ndarray) -> tuple:
     """
     Sorts the squares (6 vertices) by face_id: all the top faces, then all the bottom
@@ -494,11 +577,11 @@ def build_chunk_mesh(surroundings: ndarray) -> tuple:
                         water_data, water_index, x, y, z, voxels, light
                     )
                     continue
-                if voxel_id >= FIRST_PLANT:
+                if voxel_id >= FIRST_PLANT and voxel_id != WOOL:
                     # The light of its own voxel, everywhere
                     lx, ly, lz = x + LIGHT_MARGIN, y + LIGHT_MARGIN, z + LIGHT_MARGIN
                     level = int64(light[0][ly, lz, lx]) << 12  # 4 bits from 15 to 240
-                    if EMISSION[voxel_id]:
+                    if EMISSION[voxel_id] and voxel_id < FURNACE:
                         level |= SHINING
                     else:
                         level |= int64(light[1][ly, lz, lx]) << 4
@@ -506,6 +589,8 @@ def build_chunk_mesh(surroundings: ndarray) -> tuple:
                         index = add_torch(vertex_data, index, x, y, z, voxels, level)
                     elif CHEST <= voxel_id <= LAST_CHEST:
                         index = add_chest(vertex_data, index, x, y, z, voxel_id, level)
+                    elif voxel_id >= DOOR:
+                        index = add_furniture(vertex_data, index, x, y, z, voxel_id, level)
                     else:
                         index = add_plant(vertex_data, index, x, y, z, voxel_id, level)
                     continue

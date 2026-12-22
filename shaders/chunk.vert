@@ -14,7 +14,7 @@ uniform mat4 matrix_view;
 uniform mat4 matrix_model;
 
 flat out int voxel_id; // Unique identifier for voxel type (used for hashing color)
-flat out int chest_tile;  // Image of a chest, or -1
+flat out int tile;     // Image of a chest, a door..., or -1
 flat out int face_id;  // Face direction index (0–5)
 
 // Shading mode (0 = flat, 1 = directional, 2 = directional + AO)
@@ -131,12 +131,12 @@ void main()
     vec3 in_position = vec3(x, y, z);
     if (voxel_id == TORCH_ID)
         in_position = get_torch_position(in_position);
-    chest_tile = -1;
-    if (voxel_id >= CHEST_ID)
-    {
-        in_position = get_chest_position(in_position, light);
-        chest_tile = int((light >> 16u) & 15u);
-    }
+    in_position = get_shape_position(in_position, voxel_id, light);
+    tile = -1;
+    if (voxel_id >= DOOR_ID)
+        tile = FURNITURE_ROW * 3 + int(light >> 28u);
+    else if (voxel_id >= CHEST_ID && voxel_id != WOOL_ID)
+        tile = CHEST_ID * 3 + int((light >> 16u) & 15u);
     light_levels = vec2((light >> 8u) & 255u, light & 255u) / 240.0;
 
     // Compute UV index:

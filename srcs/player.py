@@ -80,6 +80,7 @@ class Player(Camera):
         self.step_distance = 0.0  # Since the last sound of a step
         self.hurt_time = 0.0  # Remaining time of the red screen
         self.is_waiting_ground = False  # See `respawn`
+        self.is_sleeping = False  # Decided by the server
 
         # Continue where the player was the last time
         saved = game.network.saved_player
@@ -131,10 +132,12 @@ class Player(Camera):
             event: Pygame mouse event.
         """
         hand = self.game.scene.hand
+        if self.is_sleeping:
+            return
         if event.type == MOUSEBUTTONUP and event.button == 1:
             hand.release_string()
             self.game.scene.world.voxel_handler.stop_digging()
-        elif event.type == MOUSEBUTTONDOWN and event.button == 3 and self.open_chest():
+        elif event.type == MOUSEBUTTONDOWN and event.button == 3 and self.use_voxel():
             pass  # Whatever is in the hand
         elif event.type == MOUSEBUTTONDOWN and event.button in (1, 3) and hand.has_bow():
             if event.button == 1:
@@ -164,11 +167,11 @@ class Player(Camera):
         self.game.scene.entities.swing = SWING_TIME
         self.game.network.send({"type": "swing"})
 
-    def open_chest(self) -> bool:
-        """Opens the chest in front of us. Not when aiming: a right click cancels the shot."""
+    def use_voxel(self) -> bool:
+        """Opens what is in front of us. Not when aiming: a right click cancels the shot."""
         if self.game.scene.hand.draw_time is not None:
             return False
-        return self.game.scene.world.voxel_handler.open_chest()
+        return self.game.scene.world.voxel_handler.use_voxel()
 
     def mouse_events(self) -> None:
         """
@@ -227,6 +230,11 @@ class Player(Camera):
         key_state = key.get_pressed()
         if self.game.has_cursor:
             key_state = defaultdict(bool)  # As if no key was pressed
+
+        if self.is_sleeping:
+            if any(key_state[k] for k in (K_SPACE, K_w, K_a, K_s, K_d, K_z, K_q)):
+                self.game.network.send({"type": "wake"})
+            key_state = defaultdict(bool)
 
         speed = WALK_SPEED
         if key_state[K_LSHIFT] or key_state[K_RSHIFT]:
@@ -299,12 +307,15 @@ class Player(Camera):
         self.is_on_ground = False
         self.fall_speed = 0.0
 
-    def respawn(self) -> None:
-        """After dying: goes back to the start, where the chunks may not be loaded yet."""
-        self.position = dvec3(self.spawn)
+    def respawn(self, bed: list | None) -> None:
+        """
+        After dying: goes back to the bed, or to the start of the world. The chunks may not be
+        loaded yet.
+        """
+        self.position = dvec3(*bed) if bed else dvec3(self.spawn)
         self.is_flying = False
         self.fall_speed = 0.0
-        self.is_waiting_ground = True
+        self.is_waiting_ground = not bed
 
     def teleport(self, position: list) -> None:
         """After going through a portal. The server made some space there."""

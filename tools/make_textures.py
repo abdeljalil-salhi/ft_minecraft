@@ -332,6 +332,88 @@ def chest() -> list[list[Surface]]:
     ]
 
 
+def furniture() -> list[list[Surface]]:
+    """
+    The 12 images of the doors, the beds and the furnaces, on 4 lines (see
+    `get_furniture_tile`). They are stretched if the face is not a square.
+    """
+    dark, light, clear = (74, 50, 24), (176, 130, 74), (0, 0, 0, 0)
+
+    def door(is_top: bool, handle: int = None) -> Surface:
+        surface = noisy((142, 98, 50), 6)
+        draw_border(surface, dark)
+        # The panels, or the windows at the top
+        for left in (2, 9):
+            for top, bottom in ((2, 7), (9, 14)):
+                for x in range(left, left + 5):
+                    for y in range(top, bottom):
+                        is_edge = x in (left, left + 4) or y in (top, bottom - 1)
+                        if is_edge:
+                            surface.set_at((x, y), light if y == bottom - 1 else dark)
+                        elif is_top and top == 2:
+                            surface.set_at((x, y), clear)
+        for i in range(PIXELS):  # The 2 halves continue each other
+            if 0 < i < PIXELS - 1:
+                surface.set_at((i, PIXELS - 1 if is_top else 0), (132, 90, 46))
+        if handle is not None:
+            for y in (2, 3):
+                surface.set_at((handle, y), (206, 208, 214))
+        return surface
+
+    red, white, planks_color = (172, 38, 40), (232, 232, 230), (150, 108, 60)
+
+    def bed_top(is_head: bool) -> Surface:
+        surface = noisy(white if is_head else red, 6)
+        for x in range(PIXELS):
+            if is_head:
+                for y in range(11, 16):  # The blanket is folded
+                    color = (150, 30, 34) if y == 11 else red
+                    surface.set_at((x, y), shade(color, rng.randint(-6, 6)))
+                for y in (1, 7):
+                    if 1 <= x <= 14:  # The pillow
+                        surface.set_at((x, y), (198, 200, 206))
+                if x in (1, 14):
+                    for y in range(1, 8):
+                        surface.set_at((x, y), (198, 200, 206))
+            else:
+                surface.set_at((x, 15), (138, 28, 32))
+        return surface
+
+    def bed_side(is_head: bool) -> Surface:
+        surface = noisy(white if is_head else red, 6)
+        for x in range(PIXELS):
+            for y in range(9, 16):
+                is_leg = x < 3 or x > 12
+                color = planks_color if y < 13 else (118, 82, 44) if is_leg else (52, 36, 20)
+                surface.set_at((x, y), shade(color, rng.randint(-6, 6)))
+        return surface
+
+    def furnace(is_front: bool = False, is_lit: bool = False) -> Surface:
+        surface = noisy((124, 124, 126), 11)
+        draw_border(surface, (84, 84, 88))
+        if not is_front:
+            return surface
+        for x in range(3, 13):
+            surface.set_at((x, 3), (62, 62, 66))  # Openings: the ores, then the fire
+            surface.set_at((x, 4), (30, 30, 32))
+            for y in range(8, 14):
+                color = (62, 62, 66) if y == 8 or x in (3, 12) else (24, 22, 22)
+                if is_lit and y > 8 and 3 < x < 12:
+                    height = 13 - y + abs(x * 2 - 15) // 3 + rng.randint(-1, 1)
+                    flames = ((255, 236, 130), (255, 176, 48), (232, 98, 24), (150, 44, 16))
+                    color = flames[min(max(height, 0), 3)]
+                surface.set_at((x, y), color)
+        return surface
+
+    edge = noisy((132, 90, 46), 6)
+    return [
+        [door(False, 2), door(False, 13), door(True)],
+        [edge, bed_top(False), bed_top(True)],
+        [bed_side(False), bed_side(True), furnace(is_front=True)],
+        [furnace(is_front=True, is_lit=True), furnace(), furnace()],
+    ]
+
+
 STEM = {"s": (62, 120, 40), "l": (80, 150, 52)}
 FLOWER = ".pp. pccp pccp .pp. .s.. .sl. ls.. .s.. .s.."
 
@@ -411,6 +493,8 @@ BLOCKS = [
     portal(),
     torch(),
     *chest(),
+    *furniture(),
+    [noisy((234, 234, 232), 9)] * 3,  # Wool
 ]
 
 result = Surface((SIZE * 3, SIZE * len(BLOCKS)), SRCALPHA)

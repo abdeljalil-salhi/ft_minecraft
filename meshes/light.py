@@ -12,7 +12,7 @@ time its mesh is built, and nothing else has to be remembered.
 from numba import njit
 from numpy import array, empty, ndarray, ones, zeros
 
-from objects.texturing import FIRST_NON_SOLID, LEAVES, LIGHTS, Texture
+from objects.texturing import FIRST_NON_SOLID, LEAVES, LIGHTS, WOOL
 from settings import CHUNK_SIZE
 
 MAX_LIGHT = 15
@@ -24,6 +24,7 @@ LIGHT_SIZE = CHUNK_SIZE + 2 * LIGHT_MARGIN
 CROSSES, SLOWS, STOPS = 0, 1, 2
 OPACITY = zeros(256, dtype="uint8")
 OPACITY[1:FIRST_NON_SOLID] = STOPS
+OPACITY[WOOL] = STOPS
 for leaves in LEAVES:
     OPACITY[leaves] = SLOWS
 

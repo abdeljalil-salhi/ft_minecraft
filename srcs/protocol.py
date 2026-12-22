@@ -11,7 +11,8 @@ Client -> server
     shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
     light    position                  Lights the TNT at this position
     eat                                Some bread: gives health
-    chest_open   position              Asks what is in the chest at this position
+    use      position                  Right click on a chest, a door, a bed...
+    wake                               The player doesn't want to sleep anymore
     chest_click  slot, held, is_partial   A click on a slot, with what the cursor holds. If
                                        the slot is null: puts it anywhere in the chest
     chest_close
@@ -28,7 +29,8 @@ Server -> client
     state    players, monsters, arrows, tnt, drops, time
                                        Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
-    respawn                            The player died
+    respawn  position                  The player died. The position is null without any bed
+    sleep    value                     The player falls asleep, or wakes up
     chest    slots                     Content of the open chest, null if it's destroyed
     held     stack                     Answer to a chest_click: what the cursor holds now
     items    stacks                    Added to the inventory

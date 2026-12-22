@@ -3,7 +3,7 @@ from numpy import array, hstack, ndarray, zeros
 
 from meshes.base_mesh import BaseMesh
 from meshes.chunk_mesh_builder import pack_data
-from objects.texturing import is_chest
+from objects.texturing import is_chest, is_furnace
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -105,6 +105,10 @@ class HUDItemMesh(BaseMesh):
                     # See `add_chest`: only the side looking at us has the front
                     tile = 2 if face_id == 0 else 0 if face_id == 1 else 1 if face_idx < 2 else 3
                     light |= (tile | x << 4 | y << 5 | z << 6 | 0b11 << 7) << 16
+                elif is_furnace(self.voxel_id):
+                    # See `add_furniture`
+                    tile = 11 if face_id < 2 else 8 if face_idx < 2 else 10
+                    light |= tile << 28
                 # Pack the vertex data using the same format as chunk_mesh_builder
                 vertex_data[vertex_index] = pack_data(
                     int(x), int(y), int(z), self.voxel_id, face_id, ao_id, flip_id, light

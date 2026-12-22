@@ -8,13 +8,14 @@ chest). The inventory only knows the first one.
 """
 
 from json import dumps
-from math import cos, sin
 from random import Random
 from typing import TYPE_CHECKING
 
 from objects.inventory import Slot, add_to_slots, click_stack
 from objects.items import Item
+from objects.shapes import get_right
 from objects.texturing import CHEST, Texture, is_chest
+from srcs.furniture import get_facing
 from srcs.protocol import encode, read_slots
 
 if TYPE_CHECKING:
@@ -22,15 +23,6 @@ if TYPE_CHECKING:
 
 SINGLE, LEFT, RIGHT = range(3)  # Parts, as seen by someone in front of the chest
 CHEST_SIZE = 27  # Slots in each voxel: a large chest has 54
-
-# Direction of the front (x, z), in the same order as the faces of a voxel
-FRONTS = ((1, 0), (-1, 0), (0, -1), (0, 1))
-
-
-def get_right(facing: int) -> tuple[int, int]:
-    """Returns the direction (x, z) of the right side, for someone in front of the chest."""
-    x, z = FRONTS[facing]
-    return z, -x
 
 
 def get_partner(world, position: tuple) -> tuple | None:
@@ -58,8 +50,7 @@ def place_chest(world, position: tuple, yaw: float) -> list:
     a large chest.
     """
     x, y, z = position
-    look_x, look_z = cos(yaw), sin(yaw)
-    facing = max(range(4), key=lambda i: -FRONTS[i][0] * look_x - FRONTS[i][1] * look_z)
+    facing = get_facing(yaw)
     single = CHEST + facing * 3
     dx, dz = get_right(facing)
     for part, other_part, side in ((RIGHT, LEFT, -1), (LEFT, RIGHT, 1)):

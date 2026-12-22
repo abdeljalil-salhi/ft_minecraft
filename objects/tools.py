@@ -12,7 +12,10 @@ from objects.texturing import (
     FIRST_NON_SOLID,
     LEAVES,
     Texture,
+    is_bed,
     is_chest,
+    is_door,
+    is_furnace,
     is_plant,
 )
 
@@ -60,6 +63,7 @@ DIGGABLE = {
     ),
     (0.6, AXE, HAND): (Texture.CACTUS, Texture.HAY),
     (0.2, None, HAND): (Texture.TNT,),
+    (0.8, SWORD, HAND): (Texture.WOOL,),
 }
 RULES = {voxel.value: rule for rule, voxels in DIGGABLE.items() for voxel in voxels}
 RULES.update({leaves: FOLIAGE for leaves in LEAVES})
@@ -68,8 +72,10 @@ RULES.update({leaves: FOLIAGE for leaves in LEAVES})
 def get_rule(voxel_id: int) -> tuple:
     if voxel_id in RULES:
         return RULES[voxel_id]
-    if is_chest(voxel_id):
+    if is_chest(voxel_id) or is_door(voxel_id) or is_bed(voxel_id):
         return TIMBER
+    if is_furnace(voxel_id):
+        return ROCK
     if is_plant(voxel_id) or voxel_id == 0:
         return NOTHING
     return GROUND if voxel_id < FIRST_NON_SOLID else NOTHING

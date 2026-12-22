@@ -11,10 +11,14 @@ from numpy import ndarray
 
 from objects.items import Item, get_drops
 from objects.texturing import (
-    LAST_CHEST,
+    DOOR,
+    FURNACE,
+    LAST_VOXEL,
     LEAVES,
     Texture,
+    is_bed,
     is_chest,
+    is_door,
     is_plant,
     is_solid,
     is_water,
@@ -29,10 +33,12 @@ from settings import (
     WORLD_VERSION,
 )
 from srcs.arrows import Arrow
+from srcs.beds import Beds
 from srcs.biomes import get_column
 from srcs.chests import Chests
 from srcs.daytime import START_TIME, get_sun_direction, is_night
 from srcs.drops import Drops
+from srcs.furniture import get_other_half, toggle_door
 from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
 from srcs.nether import get_other_side, is_nether
@@ -97,6 +103,11 @@ MONSTER_LOOT = {
 
 def is_explodable(voxel_id: int) -> bool:
     return voxel_id not in (0, Texture.OBSIDIAN.value) and not is_water(voxel_id)
+
+
+def is_first_half(voxel_id: int) -> bool:
+    """The second half of a door or a bed must not give another one."""
+    return not DOOR <= voxel_id < FURNACE or (voxel_id - DOOR) % 2 == 0
 
 
 class ServerWorld:
@@ -165,6 +176,8 @@ class ServerPlayer:
         self.last_hurt = 0.0
         self.portal_time = 0.0  # Seconds spent in a portal
         self.chest: tuple | None = None  # Position of the one that is open
+        self.bed: tuple | None = None  # Where it comes back after dying
+        self.is_sleeping = False
         self.next_shot = 0.0  # Time when the bow can be used again
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
@@ -186,6 +199,7 @@ class ServerPlayer:
             "health": self.health,
             "slots": self.slots,
             "selected": self.selected,
+            "bed": self.bed,
         }
 
     def restore(self, data: dict) -> None:
@@ -198,6 +212,7 @@ class ServerPlayer:
         self.health = data.get("health", MAX_HEALTH)
         self.slots = data.get("slots")
         self.selected = data.get("selected", 0)
+        self.bed = tuple(data["bed"]) if data.get("bed") else None
 
 
 class GameServer:
@@ -221,6 +236,7 @@ class GameServer:
         self.water = WaterFlow(self.world)
         self.garden = Garden(self.world)
         self.chests = Chests(self)
+        self.beds = Beds(self)
         for (cx, cy, cz), chunk in self.world.edits.items():
             for index, voxel_id in chunk.items():
                 y, rest = divmod(index, CHUNK_SIZE * CHUNK_SIZE)
@@ -376,10 +392,12 @@ class GameServer:
                 position = dvec3(*read_position(message.get("position")))
                 if self.is_ready and length(position - player.position) <= REACH:
                     self.light_tnt(*(floor(axis) for axis in position))
-            case "chest_open":
+            case "use":
                 position = dvec3(*read_position(message.get("position")))
                 if self.is_ready and length(position - player.position) <= REACH:
-                    self.chests.open(player, tuple(floor(axis) for axis in position))
+                    self.use(player, tuple(floor(axis) for axis in position))
+            case "wake":
+                self.beds.set_sleeping(player, False)
             case "dig":
                 position = read_position(message.get("position"))
                 self.dig(player, tuple(floor(axis) for axis in position))
@@ -444,7 +462,7 @@ class GameServer:
             if not isinstance(voxel, list) or len(voxel) != 4:
                 raise ValueError("invalid voxel")
             x, y, z, voxel_id = (int(read_number(value)) for value in voxel)
-            if voxel_id not in range(LAST_CHEST + 1):
+            if voxel_id not in range(LAST_VOXEL + 1):
                 raise ValueError("unknown voxel")
             if not 0 <= y < WORLD_HEIGHT * CHUNK_SIZE:
                 continue
@@ -477,6 +495,17 @@ class GameServer:
             self.edit_voxels(halves)
             self.chests.update_viewers()
 
+    def use(self, player: ServerPlayer, position: tuple) -> None:
+        """A right click on something that is not only decorative."""
+        voxel_id = self.world.get_voxel(*position)
+        if is_chest(voxel_id):
+            self.chests.open(player, position)
+        elif is_door(voxel_id):
+            self.edit_voxels(toggle_door(self.world, position))
+            self.send_event("door", 0, dvec3(*position) + dvec3(0.5))
+        elif is_bed(voxel_id):
+            self.beds.use(player, position)
+
     def dig(self, player: ServerPlayer, position: tuple) -> None:
         """Removes a voxel. What it gives falls on the ground."""
         if not self.is_ready:
@@ -498,6 +527,13 @@ class GameServer:
         """Must be called after removing voxels: the torches and plants they held fall."""
         fallen = {f for position in positions for f in get_fallen(self.world, *position)}
         stacks = [(position, self.world.get_voxel(*position)) for position in fallen]
+        # When only a half of a door is there, the other one was already dropped
+        stacks = [
+            (position, voxel_id)
+            for position, voxel_id in stacks
+            if not DOOR <= voxel_id < FURNACE
+            or (is_first_half(voxel_id) and get_other_half(position, voxel_id)[0] in fallen)
+        ]
         self.edit_voxels([[*position, 0] for position in fallen])
         for position, voxel_id in stacks:
             self.drops.add_in_voxel(get_drops(voxel_id), position)
@@ -549,16 +585,20 @@ class GameServer:
     def hurt_player(self, player: ServerPlayer, damage: int) -> None:
         player.health -= damage
         player.last_hurt = monotonic()
+        self.beds.set_sleeping(player, False)
         if player.health > 0:
             self.send_event("hurt", player.id, player.position)
             return
         self.send_event("death", player.id, player.position)
-        self.send(player, encode({"type": "respawn"}))
         player.health = MAX_HEALTH
-        # It respawns far from here: the monsters must forget it immediately
-        player.position = dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
-        player.has_moved = False
         player.chest = None
+        # It respawns far from here: the monsters must forget it immediately
+        position = self.beds.get_respawn(player)
+        player.position = position or dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
+        player.has_moved = position is not None
+        self.send(
+            player, encode({"type": "respawn", "position": position and list(position)})
+        )
 
     # ---------------------------------------------------------------- Explosions
 
@@ -616,7 +656,7 @@ class GameServer:
                 (voxel[:3], get_drops(voxel_id))
                 for voxel in voxels
                 if is_chest(voxel_id := self.world.get_voxel(*voxel[:3]))
-                or random() < EXPLOSION_DROPS
+                or (random() < EXPLOSION_DROPS and is_first_half(voxel_id))
             ]
             self.edit_voxels(voxels)
             for position, stacks in fallen:
@@ -665,6 +705,7 @@ class GameServer:
                     del self.arrows[arrow.id]
             self.update_tnt(delta_time)
             self.drops.update(delta_time)
+            self.beds.update(delta_time)
             self.update_nature(now)
             for player in self.players.values():
                 self.update_portal(player, delta_time)

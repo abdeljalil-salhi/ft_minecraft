@@ -56,6 +56,10 @@ class Monster(Body):
         self.next_burn = uniform(0, 1)  # Seconds before the next check
         self.next_decision = 0.0  # Seconds before choosing another direction
 
+    @property
+    def is_hostile(self) -> bool:
+        return self.kind in (Kind.ZOMBIE, Kind.CREEPER)
+
     def update(self, delta_time: float) -> None:
         self.cooldown -= delta_time
         target = self.find_target()
@@ -81,7 +85,7 @@ class Monster(Body):
             self.server.burn(self)
 
     def find_target(self) -> "ServerPlayer | None":
-        if self.kind == Kind.VILLAGER:
+        if not self.is_hostile:
             return None
         players = self.server.players.values()
         closest = min(

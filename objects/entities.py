@@ -6,9 +6,9 @@ from glm import dvec3, mat4, rotate, scale, translate, vec2, vec3
 
 from meshes.entity_mesh import EntityMesh
 from meshes.model_mesh import BOW
-from objects.items import ITEM_IDS, Item
+from objects.items import Item, is_flat
 from objects.particles import Particles
-from objects.texturing import Texture, is_plant, is_water
+from objects.texturing import Texture, is_water
 from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE, PLAYER_WIDTH
 from srcs.physics import get_ground
 
@@ -209,7 +209,7 @@ class Entities:
         name, id = message["name"], message["id"]
         is_own = id == self.game.network.id
         position = None if is_own else dvec3(*message["position"])
-        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow", "chest_open", "chest_close"):
+        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow", "chest_open", "chest_close", "door"):
             self.game.mixer.play(name, position)
 
         if name == "explosion":
@@ -322,9 +322,8 @@ class Entities:
                 matrix = translate(entity.hand, vec3(-2, 0, 0))
                 self.game.scene.hand.mesh.draw(BOW, matrix, entity.light, red)
                 continue
-            is_flat = entity.item in ITEM_IDS or is_plant(entity.item)
             matrix = translate(entity.hand, vec3(3, 1, 0))
-            matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
+            matrix = scale(matrix, vec3(0.75 if is_flat(entity.item) else 0.4))
             self.game.scene.hand.mesh.draw(entity.item, matrix, entity.light, red)
 
     def render_drops(self, eye: dvec3) -> None:
@@ -334,15 +333,15 @@ class Entities:
             if entity.kind != ITEM or distance > ITEM_DISTANCE:
                 continue
             time = self.game.time + entity.id * 0.7  # Not all together
-            is_flat = entity.item in ITEM_IDS or is_plant(entity.item)
+            is_image = is_flat(entity.item)
             height = 0.26 + 0.06 * sin(time * 2.5)
             matrix = translate(vec3(entity.position - eye) + vec3(0, height, 0))
             matrix = rotate(matrix, time * 1.2, vec3(0, 1, 0))
-            matrix = scale(matrix, vec3((0.4 if is_flat else 0.26) / 16))
+            matrix = scale(matrix, vec3((0.4 if is_image else 0.26) / 16))
             # A big stack looks like a small pile
             copies = 1 + (entity.count > 1) + (entity.count > 16)
             for i in range(copies):
-                offset = vec3(i * 2, i * 3, i * 3) if is_flat else vec3(i * 5, i * 6, i * 5)
+                offset = vec3(i * 2, i * 3, i * 3) if is_image else vec3(i * 5, i * 6, i * 5)
                 self.game.scene.hand.mesh.draw(
                     entity.item, translate(matrix, offset), entity.light
                 )

@@ -312,10 +312,12 @@ class Engine:
                         self.inventory.receive(id, count)
                 case "message":
                     self.scene.hud.add_message(message["text"])
+                case "sleep":
+                    self.player.is_sleeping = message["value"]
                 case "teleport":
                     self.player.teleport(message["position"])
                 case "respawn":
-                    self.player.respawn()
+                    self.player.respawn(message["position"])
                     self.scene.hud.show_death()
 
     def render(self) -> None:

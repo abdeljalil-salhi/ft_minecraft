@@ -13,7 +13,7 @@ from meshes.model_mesh import (
     ModelMesh,
 )
 from objects.entities import SWING_TIME
-from objects.items import ITEM_IDS, Item
+from objects.items import Item, is_flat
 from objects.tools import TOOLS
 from objects.texturing import LIGHTS, is_plant
 
@@ -144,9 +144,9 @@ class Hand:
             matrix = rotate(matrix, 2.2, vec3(0, 1, 0))
             pixel = 0.045
             matrix = translate(matrix, vec3(3.5, 3.5, 0) * pixel)
-        elif self.item in ITEM_IDS or is_plant(self.item):
+        elif is_flat(self.item):
             # Flat: turned to see its image
-            is_item = self.item in ITEM_IDS
+            is_item = not is_plant(self.item)
             # The plants are at the bottom of their image
             matrix = translate(movement, HAND + vec3(-0.03, 0.15 if is_item else 0.18, 0))
             matrix = rotate(matrix, -0.55, vec3(0, 1, 0))
