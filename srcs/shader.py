@@ -53,6 +53,11 @@ class Shader:
         self.panorama = self.get_program("screen", "panorama")
         self.ssao = self.get_program("screen", "ssao")
         self.ssao_blur = self.get_program("screen", "ssao_blur")
+        # See srcs/soft_image.py
+        self.soft_far = self.get_program("screen", "soft_far")
+        self.soft_bright = self.get_program("screen", "soft_bright")
+        self.soft_blur = self.get_program("screen", "soft_blur")
+        self.soft_mix = self.get_program("screen", "soft_mix")
 
         self.quad_vao = self.create_quad_vao()
         w, h = self.game.get_window_resolution()
@@ -303,7 +308,7 @@ class Shader:
         with open(f"shaders/{fragment_name or shader_name}.frag", "r") as f:
             fragment_shader = f.read()
         # The common parts of several shaders
-        for name in ("horizon.glsl", "light.glsl"):
+        for name in ("horizon.glsl", "light.glsl", "distance.glsl"):
             with open(f"shaders/{name}", "r") as f:
                 fragment_shader = fragment_shader.replace(f"#include {name}", f.read())
         with open("shaders/shapes.glsl", "r") as f:

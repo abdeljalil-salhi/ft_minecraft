@@ -343,6 +343,7 @@ class Menu:
         buttons = (
             ("shadows", "Shadows", ("off", "on")),
             ("ssao", "Dark corners", ("off", "on")),
+            ("soft_image", "Soft image", ("off", "on")),
             ("show_stats", "Statistics", ("off", "on")),
             ("qwerty", "Keyboard", ("AZERTY", "QWERTY")),
         )
@@ -365,7 +366,7 @@ class Menu:
         if not self.game.is_playing:
             self.add(
                 TextField(
-                    *get_place(4, 1),
+                    *get_place(5, 0),
                     text=options.name,
                     max_length=16,
                     hint="Your name",

@@ -25,6 +25,7 @@ class Options:
     fov: int = int(FOV_DEGREES)  # Vertical, in degrees
     shadows: bool = True
     ssao: bool = True
+    soft_image: bool = True
     show_stats: bool = True
     music: int = 100  # In percents, like the ones below
     effects: int = 100

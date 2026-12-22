@@ -35,6 +35,9 @@ The worlds are in `saves/`, one file for each. In the menu, the seed can be a nu
 word, or nothing for a random one. A server uses the same folder: `--world` opens a world
 created in the menu, or creates it.
 
+The setting "Soft image" makes the distance blurry and adds some light around what is bright,
+like in the background of the menu.
+
 The settings of the menu are saved in `options.json`. Their default values, and all the
 others, are in `settings.py`. The time stops during the pause, except in multiplayer.
 

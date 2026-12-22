@@ -159,6 +159,7 @@ def main() -> None:
     world = create_world("panorama", SEED)
     game = Camera()
     game.options.render_distance = RENDER_DISTANCE
+    game.options.soft_image = False  # Done by `develop`, more precisely
     game.play_alone(world)
     while not game.is_playing:
         game.update()

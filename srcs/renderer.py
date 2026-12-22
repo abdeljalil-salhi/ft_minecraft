@@ -17,6 +17,7 @@ from moderngl import (
 from numpy import array
 
 from srcs.nether import is_nether
+from srcs.soft_image import SoftImage
 from settings import (
     CHUNK_SIZE,
     ENTITY_SHADOW_DISTANCE,
@@ -178,8 +179,9 @@ class Renderer:
            faces) and the depth are kept too, for the next step
         3. The SSAO: darkens the corners, by looking at the depth around each pixel
         4. The sky, the clouds, the water, the rain: they are not affected by the SSAO
-        5. Our own hand, over everything else
-        6. A copy to the screen, then the HUD
+        5. The soft image: the distance is blurry, and what is bright shines around
+        6. Our own hand, over everything else
+        7. A copy to the screen, then the HUD
     """
 
     def __init__(self, game: "Engine") -> None:
@@ -220,6 +222,9 @@ class Renderer:
         self.sky_vao = self.create_screen_vao(self.shader.sky, corners)
         self.ssao_vao = self.create_screen_vao(self.shader.ssao, corners)
         self.ssao_blur_vao = self.create_screen_vao(self.shader.ssao_blur, corners)
+
+        self.soft_image = SoftImage(self, size, corners)
+        self.soft_image.set_uniforms_on_init(self.shader, DEPTH_UNIT)
 
         game.textures.entities.use(location=ENTITY_UNIT)
         self.set_uniforms_on_init(size)
@@ -334,6 +339,8 @@ class Renderer:
             scene.rain.render()
         scene.cracks.render()
         scene.voxel_marker.render()
+        if self.options.soft_image:
+            self.soft_image.render()
         self.render_hand(scene)
 
         self.context.copy_framebuffer(self.context.screen, self.color_framebuffer)
