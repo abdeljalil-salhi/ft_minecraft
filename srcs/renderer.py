@@ -38,6 +38,16 @@ ENTITY_UNIT = 10
 SUN_DISTANCE = 300.0
 
 
+# For each face_id: is it turned to the sun? The others are always behind one that is, so
+# the shadow maps don't need them. The last one is for the plants
+FACES_IN_SUN = (
+    *(SUN_DIRECTION.y > 0, SUN_DIRECTION.y < 0),
+    *(SUN_DIRECTION.x > 0, SUN_DIRECTION.x < 0),
+    *(SUN_DIRECTION.z < 0, SUN_DIRECTION.z > 0),
+    True,
+)
+
+
 class ShadowMap:
     """
     The distance between the sun and the first voxel it touches, seen from the sun. If a
@@ -102,7 +112,7 @@ class ShadowMap:
                 and abs(dot(offset, self.up)) < self.reach
             ):
                 shader["offset"].write(offset - CHUNK_SIZE / 2)
-                chunk.mesh.render_with(shader)
+                chunk.mesh.render_with(shader, FACES_IN_SUN)
 
 
 class Renderer:

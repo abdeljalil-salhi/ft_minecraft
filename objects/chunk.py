@@ -28,19 +28,38 @@ class Chunk:
         self.center = self.origin + CHUNK_SIZE / 2
         self.is_on_frustum = self.game.player.frustum.is_on_frustum
 
-    def upload(self, vertices: tuple[ndarray, ndarray]) -> None:
+    def upload(self, vertices: tuple[ndarray, ndarray, ndarray]) -> None:
         """Sends the result of `build_chunk_mesh` to the GPU."""
-        chunk_vertices, water_vertices = vertices
-        self.mesh.upload(chunk_vertices)
+        chunk_vertices, water_vertices, face_starts = vertices
+        self.mesh.upload(chunk_vertices, face_starts)
         self.water_mesh.upload(water_vertices)
 
     def release(self) -> None:
         self.mesh.release()
         self.water_mesh.release()
 
-    def render(self, mesh: ChunkMesh) -> None:
-        """Renders one of the meshes of the chunk."""
+    def render(self) -> int:
+        """Renders the solid voxels. Returns the number of triangles."""
+        eye = self.set_position(self.mesh)
+        # A top face is only visible from above, a right face from the right... If the
+        # player is under the whole chunk, none of its top faces can be visible
+        visible = (
+            *(eye.y > 0, eye.y < CHUNK_SIZE),
+            *(eye.x > 0, eye.x < CHUNK_SIZE),
+            *(eye.z < CHUNK_SIZE, eye.z > 0),
+            True,  # The plants are visible from everywhere
+        )
+        return self.mesh.render_faces(visible)
+
+    def render_water(self) -> int:
+        """Renders the water. Returns the number of triangles."""
+        self.set_position(self.water_mesh)
+        self.water_mesh.render()
+        return self.water_mesh.triangles
+
+    def set_position(self, mesh: ChunkMesh) -> dvec3:
+        """Places the mesh in the world. Returns the position of the eyes in the chunk."""
         # Relative to the camera (see `Camera.eye`)
-        offset = vec3(self.origin - self.game.player.eye)
-        mesh.shader["matrix_model"].write(translate(offset))
-        mesh.render()
+        eye = self.game.player.eye - self.origin
+        mesh.shader["matrix_model"].write(translate(vec3(-eye)))
+        return eye

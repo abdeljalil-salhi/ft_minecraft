@@ -71,6 +71,7 @@ class World:
 
         self.version = 0  # Changes each time a mesh does, to update the shadows
         self.visible_chunks: list[Chunk] = []  # Updated at each frame
+        self.triangles = 0  # Drawn in the last frame
 
         self.voxel_handler = VoxelHandler(self)
         self.load_spawn()
@@ -322,9 +323,10 @@ class World:
         ]
         # Closest first: the GPU skips the pixels hidden by what is already drawn
         self.visible_chunks.sort(key=lambda chunk: self.distance(chunk.position))
+        self.triangles = 0
         for chunk in self.visible_chunks:
             if chunk.mesh.vao:
-                chunk.render(chunk.mesh)
+                self.triangles += chunk.render()
 
     def render_water(self) -> None:
         """
@@ -333,14 +335,11 @@ class World:
         """
         for chunk in reversed(self.visible_chunks):
             if chunk.water_mesh.vao:
-                chunk.render(chunk.water_mesh)
+                self.triangles += chunk.render_water()
 
     def count_triangles(self) -> int:
         """Number of triangles drawn on the screen (without the shadow maps)."""
-        return sum(
-            chunk.mesh.triangles + chunk.water_mesh.triangles
-            for chunk in self.visible_chunks
-        )
+        return self.triangles
 
     def count_cubes(self) -> int:
         """Number of voxels in the loaded chunks, without the air."""

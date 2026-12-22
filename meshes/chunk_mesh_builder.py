@@ -1,6 +1,6 @@
 from numba import njit
 from glm import vec3
-from numpy import array, empty, ndarray
+from numpy import array, empty, ndarray, zeros
 
 from objects.texturing import FIRST_NON_SOLID, FIRST_PLANT, Texture
 from settings import CHUNK_SIZE, CHUNK_VOLUME, PADDED_SIZE
@@ -212,6 +212,32 @@ def add_plant(
     return index
 
 
+@njit(cache=True)
+def group_by_face(vertex_data: ndarray) -> tuple:
+    """
+    Sorts the squares (6 vertices) by face_id: all the top faces, then all the bottom
+    ones... When rendering, the faces that look away from the player can then be skipped.
+
+    Returns:
+        tuple: the sorted vertices, and where each face_id (0 to 6) starts. The last
+               value is the end of the vertices.
+    """
+    starts = zeros(8, dtype="int64")
+    for i in range(0, len(vertex_data), 6):
+        starts[((vertex_data[i] >> 3) & 7) + 1] += 6
+    for face_id in range(7):
+        starts[face_id + 1] += starts[face_id]
+
+    result = empty(len(vertex_data), dtype="uint32")
+    next_index = starts.copy()
+    for i in range(0, len(vertex_data), 6):
+        face_id = (vertex_data[i] >> 3) & 7
+        for j in range(6):
+            result[next_index[face_id] + j] = vertex_data[i + j]
+        next_index[face_id] += 6
+    return result, starts
+
+
 # nogil: lets the other threads run during this function (it's called by the workers)
 @njit(nogil=True, cache=True)
 def build_chunk_mesh(voxels: ndarray) -> tuple:
@@ -227,8 +253,9 @@ def build_chunk_mesh(voxels: ndarray) -> tuple:
                           needed to hide the faces and compute the AO between chunks
 
     Returns:
-        tuple: vertex data of the chunk, and vertex data of its water. The water is
-               separate because it's transparent: it has to be drawn after the rest
+        tuple: vertex data of the chunk, vertex data of its water, and where each face_id
+               starts in the first one (see `group_by_face`). The water is separate
+               because it's transparent: it has to be drawn after the rest
     """
     # Well, here; the maximum number of visible faces is 3,
     # and each face is built from 2 triangles with 3 vertices each,
@@ -351,4 +378,5 @@ def build_chunk_mesh(voxels: ndarray) -> tuple:
 
     # Return only the portion of the vertex data array that was filled
     # copy() lets the big buffers be freed now, instead of when the mesh is uploaded
-    return vertex_data[:index].copy(), water_data[:water_index].copy()
+    vertices, face_starts = group_by_face(vertex_data[:index])
+    return vertices, water_data[:water_index].copy(), face_starts

@@ -42,6 +42,7 @@ SEA_LEVEL = 40  # The voxels under this height are filled with water
 
 # STREAMING SETTINGS
 RENDER_DISTANCE = 10  # In chunks: how far chunks are visible around the player
+# If the game is slow, use 6: 288 voxels, still more than the 260 of the subject
 UNLOAD_DISTANCE = RENDER_DISTANCE + 3  # Further than that, chunks are forgotten
 WORKER_THREADS = 2
 MAX_JOBS = 16  # Jobs given to the workers at once (more = less reactive to movement)
