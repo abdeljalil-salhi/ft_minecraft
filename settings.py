@@ -69,9 +69,9 @@ PLAYER_ROTATION_SPEED = 0.003
 # Speeds in voxels per second
 # The ones below are comfortable to play with, close to Minecraft's.
 # Slower walk and faster flight: replace them with these lines
-#   WALK_SPEED = 1.0         # "Walking speed of approximately 1 cube per second"
-#   SPRINT_MULTIPLIER = 2.0  # "and 2 cubes per second when sprinting"
-#   FLY_MULTIPLIER = 20.0    # "running speed multiplied by 20 when flying"
+#   WALK_SPEED = 1.0         # 1 voxel per second
+#   SPRINT_MULTIPLIER = 2.0  # 2 voxels per second
+#   FLY_MULTIPLIER = 20.0    # 20 voxels per second, 40 when sprinting
 WALK_SPEED = 4.3
 SPRINT_MULTIPLIER = 1.6
 FLY_MULTIPLIER = 5.0
