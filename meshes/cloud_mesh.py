@@ -5,7 +5,13 @@ from numba import njit
 from numpy import empty, ndarray, zeros
 
 from meshes.base_mesh import BaseMesh
-from objects.texturing import CLOUD_AREA, CLOUD_HEIGHT, CLOUD_MARGIN, CLOUD_SCALE
+from objects.texturing import (
+    CLOUD_AREA,
+    CLOUD_HEIGHT,
+    CLOUD_MARGIN,
+    CLOUD_SCALE,
+    CLOUD_THICKNESS,
+)
 from srcs.noise import noise2
 
 if TYPE_CHECKING:
@@ -26,7 +32,7 @@ class CloudMesh(BaseMesh):
         self.game = game
         self.context = self.game.context
         self.shader = self.game.shader.clouds
-        self.vbo_format = "3u2"
+        self.vbo_format = "4u2"
         self.attrs = ("in_position",)
         self.origin: tuple = None  # Cell of the first corner of the square
 
@@ -84,73 +90,59 @@ class CloudMesh(BaseMesh):
     @njit(cache=True)
     def build_mesh(cloud_data: ndarray) -> ndarray:
         """
-        @staticmethod @njit(cache=True)
+        @staticmethod @njit
 
-        Converts `cloud_data` into a list of large flat quads (2D rectangles)
-        to optimize rendering. Each quad is made of 2 triangles (6 vertices).
+        Converts `cloud_data` into boxes. Only the outside of the clouds is added: a side
+        between 2 cells of the same cloud would be visible by transparency.
 
         Args:
             cloud_data (ndarray): An array indicating where clouds are present (1 for cloud, 0 for no cloud).
 
         Returns:
-            ndarray: A filled 1D array of vertex data representing the cloud mesh.
+            ndarray: Vertices of the clouds: x, y, z, and the kind of face (0 = top, 1 = bottom, 2 = side).
         """
-        # Preallocate space for the mesh (max size)
-        mesh = empty(CLOUD_AREA**2 * 6 * 3, dtype="uint16")
+        size = CLOUD_AREA
+        low, high = CLOUD_HEIGHT, CLOUD_HEIGHT + CLOUD_THICKNESS
+
+        # Preallocate space for the mesh (max size): 6 faces of 6 vertices per cell
+        mesh = empty((size * size * 36, 4), dtype="uint16")
         index = 0  # Current write position in the mesh array
 
-        width = CLOUD_AREA
-        depth = CLOUD_AREA
-        y = CLOUD_HEIGHT  # All clouds are rendered at the same Y height
-
-        visited = set()  # Keep track of already processed cloud blocks
-
-        for z in range(depth):
-            for x in range(width):
-                idx = x + width * z
-
-                # Skip if there's no cloud here or this block has already been used
-                if not cloud_data[idx] or idx in visited:
+        for z in range(size):
+            for x in range(size):
+                if not cloud_data[x + size * z]:
                     continue
+                x1, z1 = x + 1, z + 1
 
-                # Try to extend the quad in the X direction as far as possible
-                x_count = 1
-                idx = (x + x_count) + width * z
-                while x + x_count < width and cloud_data[idx] and idx not in visited:
-                    x_count += 1
-                    idx = (x + x_count) + width * z
+                # Corners of each face, turned to the outside of the cloud
+                top = ((x, high, z), (x, high, z1), (x1, high, z1), (x1, high, z))
+                index = add_face(mesh, index, top, 0)
+                bottom = ((x, low, z), (x1, low, z), (x1, low, z1), (x, low, z1))
+                index = add_face(mesh, index, bottom, 1)
 
-                # For each X, try to extend the quad in the Z direction
-                z_count_list = []
-                for ix in range(x_count):
-                    z_count = 1
-                    idx = (x + ix) + width * (z + z_count)
-                    while (
-                        (z + z_count) < depth and cloud_data[idx] and idx not in visited
-                    ):
-                        z_count += 1
-                        idx = (x + ix) + width * (z + z_count)
-                    z_count_list.append(z_count)
-
-                # Use the smallest Z extension across all Xs to make a uniform quad
-                z_count = min(z_count_list) if z_count_list else 1
-
-                # Mark all blocks in this quad as visited so they’re not used again
-                for ix in range(x_count):
-                    for iz in range(z_count):
-                        visited.add((x + ix) + width * (z + iz))
-
-                # Define the corners of the quad (v0 through v3)
-                v0 = x, y, z
-                v1 = x + x_count, y, z + z_count
-                v2 = x + x_count, y, z
-                v3 = x, y, z + z_count
-
-                # Create two triangles from the quad and store their vertices
-                for vertex in (v0, v1, v2, v0, v3, v1):
-                    for attr in vertex:
-                        mesh[index] = attr
-                        index += 1
+                if x1 == size or not cloud_data[x1 + size * z]:
+                    side = ((x1, low, z), (x1, high, z), (x1, high, z1), (x1, low, z1))
+                    index = add_face(mesh, index, side, 2)
+                if x == 0 or not cloud_data[x - 1 + size * z]:
+                    side = ((x, low, z1), (x, high, z1), (x, high, z), (x, low, z))
+                    index = add_face(mesh, index, side, 2)
+                if z1 == size or not cloud_data[x + size * z1]:
+                    side = ((x1, low, z1), (x1, high, z1), (x, high, z1), (x, low, z1))
+                    index = add_face(mesh, index, side, 2)
+                if z == 0 or not cloud_data[x + size * (z - 1)]:
+                    side = ((x, low, z), (x, high, z), (x1, high, z), (x1, low, z))
+                    index = add_face(mesh, index, side, 2)
 
         # Return only the filled part of the mesh array
-        return mesh[:index]
+        return mesh[:index].copy()
+
+
+@njit(cache=True)
+def add_face(mesh: ndarray, index: int, corners: tuple, face: int) -> int:
+    """Adds the 2 triangles of a face, and returns the new index."""
+    for corner in (0, 1, 2, 0, 2, 3):
+        x, y, z = corners[corner]
+        mesh[index, 0], mesh[index, 1], mesh[index, 2] = x, y, z
+        mesh[index, 3] = face
+        index += 1
+    return index

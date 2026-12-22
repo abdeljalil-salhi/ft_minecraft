@@ -70,6 +70,7 @@ class World:
         self.positions_to_load: list[tuple] = []  # Closest at the end
         self.positions_to_mesh: list[tuple] = []  # Closest at the start
 
+        self.version = 0  # Changes each time a mesh does, to update the shadows
         self.visible_chunks: list[Chunk] = []  # Updated at each frame
 
         self.voxel_handler = VoxelHandler(self)
@@ -198,6 +199,7 @@ class World:
             chunk = self.chunks[position]
             if chunk.version == version:
                 chunk.upload(job.result())
+                self.version += 1
                 uploads += 1
 
     def is_loaded(self, position: dvec3) -> bool:
@@ -274,6 +276,7 @@ class World:
             if chunk is None or chunk.voxels is None or chunk.needs_mesh:
                 continue
             chunk.version += 1
+            self.version += 1
             chunk.upload(build_chunk_mesh(self.get_padded_voxels(position)))
 
     def get_voxel(self, x: int, y: int, z: int) -> int:

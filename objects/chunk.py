@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING
-from glm import dvec3, mat4, vec3, translate
+from glm import dvec3, vec3, translate
 from numpy import ndarray, zeros
 
 from meshes.chunk_mesh import ChunkMesh
@@ -16,7 +16,6 @@ class Chunk:
         self.game = world.game
         self.world = world
         self.position = position
-        self.matrix_model = self.get_model_matrix()
 
         self.voxels: ndarray = None  # None until a worker has generated them
         self.is_empty = True
@@ -25,11 +24,9 @@ class Chunk:
         self.needs_mesh = True  # False once a worker has been asked to build the mesh
         self.version = 0  # Changes at each modification, to detect outdated meshes
 
-        self.center = (dvec3(self.position) + 0.5) * CHUNK_SIZE
+        self.origin = dvec3(self.position) * CHUNK_SIZE  # World position of its corner
+        self.center = self.origin + CHUNK_SIZE / 2
         self.is_on_frustum = self.game.player.frustum.is_on_frustum
-
-    def get_model_matrix(self) -> mat4:
-        return translate(mat4(), vec3(self.position) * CHUNK_SIZE)
 
     def upload(self, vertices: tuple[ndarray, ndarray]) -> None:
         """Sends the result of `build_chunk_mesh` to the GPU."""
@@ -43,7 +40,9 @@ class Chunk:
 
     def render(self, mesh: ChunkMesh) -> None:
         """Renders one of the meshes of the chunk."""
-        mesh.shader["matrix_model"].write(self.matrix_model)
+        # Relative to the camera (see `Camera.eye`)
+        offset = vec3(self.origin - self.game.player.eye)
+        mesh.shader["matrix_model"].write(translate(offset))
         mesh.render()
 
 

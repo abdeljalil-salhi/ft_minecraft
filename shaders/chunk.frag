@@ -2,6 +2,8 @@
 
 // Output color of the fragment
 layout(location = 0) out vec4 fragColor;
+// Direction of the face, for the SSAO
+layout(location = 1) out vec4 fragNormal;
 
 // Gamma correction constants
 const vec3 gamma = vec3(2.2);          // Standard gamma correction value
@@ -26,11 +28,65 @@ uniform bool textures_enabled;
 // Interpolated values from the vertex shader
 in vec3 voxel_color;              // Color derived from voxel_id hashing
 in vec2 uv;                       // UV coordinates for sampling the texture
-in float shading;                 // Shading intensity based on face and AO
+in float shading;                 // Baked AO
+in vec3 relative_position;        // Position from the camera, in the world's axes
 
 // Interpolated values from the geometry shader
 flat in int voxel_id;  // Unique identifier for voxel type (used for hashing color)
 flat in int face_id;   // Face direction index (0–5)
+
+// Shading mode (0 = flat, 1 = directional, 2 = directional + AO)
+uniform int shading_mode;
+
+// Sun and shadows (see srcs/renderer.py)
+uniform vec3 sun_direction;
+uniform bool shadows_enabled;
+uniform sampler2DShadow shadow_map_0;  // Precise, around the player
+uniform sampler2DShadow shadow_map_1;  // Larger
+uniform mat4 shadow_matrix_0;
+uniform mat4 shadow_matrix_1;
+uniform vec3 shadow_offset_0;          // From the center of the map to the camera
+uniform vec3 shadow_offset_1;
+uniform vec2 shadow_distances;
+
+// Direction of each face. The plants are considered as horizontal, like the ground
+const vec3 normals[7] = vec3[7](
+    vec3(0, 1, 0), vec3(0, -1, 0), vec3(1, 0, 0), vec3(-1, 0, 0),
+    vec3(0, 0, -1), vec3(0, 0, 1), vec3(0, 1, 0)
+);
+
+const vec3 SUN_COLOR = vec3(1.0, 0.94, 0.82);
+const vec3 SKY_COLOR = vec3(0.38, 0.43, 0.52);  // Light received in the shadow
+
+// Average of 9 points of the shadow map, to have soft borders
+float read_shadow_map(sampler2DShadow shadow_map, vec3 position)
+{
+    vec2 pixel = 1.0 / vec2(textureSize(shadow_map, 0));
+    float light = 0.0;
+    for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+            light += texture(shadow_map, position + vec3(vec2(x, y) * pixel, 0.0));
+    return light / 9.0;
+}
+
+// Part of the sun reaching the fragment: 0 in the shadow, 1 in the light
+float get_sun_light(vec3 normal)
+{
+    float distance_to_camera = length(relative_position);
+    if (!shadows_enabled || distance_to_camera > shadow_distances.y)
+        return 1.0;
+
+    // Without moving a bit away from the face, it would put itself in the shadow
+    if (distance_to_camera < shadow_distances.x)
+    {
+        vec3 position = relative_position + shadow_offset_0 + normal * 0.06;
+        return read_shadow_map(shadow_map_0, (shadow_matrix_0 * vec4(position, 1.0)).xyz * 0.5 + 0.5);
+    }
+    vec3 position = relative_position + shadow_offset_1 + normal * 0.35;
+    float light = read_shadow_map(shadow_map_1, (shadow_matrix_1 * vec4(position, 1.0)).xyz * 0.5 + 0.5);
+    // The shadows disappear progressively
+    return mix(light, 1.0, smoothstep(0.8, 1.0, distance_to_camera / shadow_distances.y));
+}
 
 void main()
 {
@@ -64,8 +120,19 @@ void main()
         texture_color.rgb *= voxel_color;
     }
 
-    // Apply final shading (includes directional and/or AO)
+    // Light: the sky everywhere, plus the sun on the faces that are turned to it
+    vec3 normal = normals[face_id];
+    if (shading_mode != 0)
+    {
+        float sun = max(dot(normal, sun_direction), 0.0);
+        if (sun > 0.0)
+            sun *= get_sun_light(normal);
+        // The sky lights the top of the voxels more than the sides and the bottom
+        vec3 light = SKY_COLOR * (0.8 + 0.2 * normal.y + 0.06 * normal.x) + SUN_COLOR * sun;
+        texture_color *= light;
+    }
     texture_color *= shading;
+    fragNormal = vec4(normal * 0.5 + 0.5, 1.0);
 
     // Apply fog effect based on distance from camera
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;

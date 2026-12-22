@@ -48,6 +48,13 @@ MAX_JOBS = 16  # Jobs given to the workers at once (more = less reactive to move
 MAX_UPLOADS = 8  # Meshes sent to the GPU per frame (more = faster loading, less smooth)
 
 
+# GRAPHICS SETTINGS
+SHADOW_MAP_SIZE = 2048  # Higher = more precise shadows, but slower
+SHADOW_DISTANCES = (40.0, 240.0)  # Reach of the precise shadows, and of the others
+SSAO_SAMPLES = 12  # Higher = smoother, but slower
+SSAO_RADIUS = 1.2  # In voxels
+
+
 # PLAYER SETTINGS
 PLAYER_WIDTH = 0.6
 PLAYER_HEIGHT = 1.8

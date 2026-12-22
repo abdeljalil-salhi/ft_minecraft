@@ -9,7 +9,7 @@ from objects.texturing import (
     UNDERWATER_COLOR,
     UNDERWATER_DISTANCE,
 )
-from settings import CHUNK_SIZE, RENDER_DISTANCE
+from settings import CHUNK_SIZE, RENDER_DISTANCE, SSAO_SAMPLES
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -26,6 +26,10 @@ class Shader:
         self.water = self.get_program("water")
         self.clouds = self.get_program("clouds")
         self.hud = self.get_program("hud")
+        self.shadow = self.get_program("shadow")
+        self.sky = self.get_program("screen", "sky")
+        self.ssao = self.get_program("screen", "ssao")
+        self.ssao_blur = self.get_program("screen", "ssao_blur")
 
         self.quad_vao = self.create_quad_vao()
         w, h = self.game.get_window_resolution()
@@ -142,7 +146,9 @@ class Shader:
         self.game.textures.texture_array.use(location=1)
         shader["textures_enabled"].value = True
         shader["shading_mode"].value = 1  # Use directional shading for a 3D effect
-        shader["is_underwater"] = False  # Restored by `update` at the next frame
+        # Restored at the next frame
+        shader["is_underwater"] = False
+        shader["shadows_enabled"] = False
         shader["skybox_color"].write(SKYBOX_COLOR)
 
         # Create a model matrix to position and scale the cube
@@ -223,12 +229,13 @@ class Shader:
             shader["is_underwater"] = self.player.is_underwater
         self.clouds["matrix_view"].write(self.player.matrix_view)
 
-    def get_program(self, shader_name: str) -> Program:
+    def get_program(self, shader_name: str, fragment_name: str = None) -> Program:
         """
         Loads and compiles a shader program using a vertex and fragment shader
         stored in the `shaders/` directory. Returns a ModernGL Program object.
 
         Args:
+            fragment_name (str): The name of the fragment shader, if it's different.
             shader_name (str): The name of the shader file without extension.
                                For example, 'default' would load:
                                - shaders/default.vert
@@ -241,8 +248,10 @@ class Shader:
         with open(f"shaders/{shader_name}.vert", "r") as f:
             vertex_shader = f.read()
 
-        with open(f"shaders/{shader_name}.frag", "r") as f:
+        with open(f"shaders/{fragment_name or shader_name}.frag", "r") as f:
             fragment_shader = f.read()
+        # The size of an array has to be written in the shader itself
+        fragment_shader = fragment_shader.replace("SSAO_SAMPLES", str(SSAO_SAMPLES))
 
         return self.context.program(
             vertex_shader=vertex_shader, fragment_shader=fragment_shader

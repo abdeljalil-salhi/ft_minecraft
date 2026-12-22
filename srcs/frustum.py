@@ -23,7 +23,7 @@ class Frustum:
 
     def is_on_frustum(self, chunk: "Chunk") -> bool:
         # Vector from camera to chunk center
-        sphere_vector = vec3(chunk.center - self.camera.position)
+        sphere_vector = vec3(chunk.center - self.camera.eye)
 
         # Check if the chunk's bounding sphere is between the NEAR and FAR clipping planes
         sz = dot(sphere_vector, self.camera.forward)

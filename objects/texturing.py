@@ -1,11 +1,12 @@
 from enum import Enum
-from glm import vec3
-
-from settings import CHUNK_SIZE, WORLD_HEIGHT
+from glm import normalize, vec3
 
 
 # Color constants
 SKYBOX_COLOR = vec3(0.58, 0.83, 0.99)
+
+# From the ground to the sun
+SUN_DIRECTION = normalize(vec3(0.55, 0.75, 0.35))
 
 
 # Textures IDs
@@ -75,7 +76,8 @@ UNDERWATER_DISTANCE = 40.0
 # Cloud settings
 CLOUD_COLOR = vec3(1.0, 1.0, 1.0)
 CLOUD_SCALE = 25
-CLOUD_HEIGHT = WORLD_HEIGHT * CHUNK_SIZE * 2
+CLOUD_HEIGHT = 190
+CLOUD_THICKNESS = 9
 CLOUD_SPEED = 3.0  # In voxels per second
 CLOUD_AREA = 192  # Side of the cloud square around the player, in cloud cells
 CLOUD_MARGIN = 16  # Cells the player can cross before the clouds are rebuilt

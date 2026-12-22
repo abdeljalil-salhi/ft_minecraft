@@ -1,0 +1,27 @@
+#version 330 core
+
+// Same format as chunk.vert
+layout (location = 0) in uint packed_data;
+
+uniform mat4 matrix_light;
+uniform vec3 offset;  // Position of the chunk from the center of the shadow map
+
+out vec2 uv;
+flat out int voxel_id;
+
+const vec2 plant_uv[6] = vec2[6](
+    vec2(0.0, 1.0), vec2(0.0, 0.0), vec2(1.0, 0.0),
+    vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0)
+);
+
+void main()
+{
+    vec3 position = vec3(
+        packed_data >> 26u,
+        (packed_data >> 20u) & 63u,
+        (packed_data >> 14u) & 63u
+    );
+    voxel_id = int((packed_data >> 6u) & 255u);
+    uv = plant_uv[gl_VertexID % 6];
+    gl_Position = matrix_light * vec4(position + offset, 1.0);
+}

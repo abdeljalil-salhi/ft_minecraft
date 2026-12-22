@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING
-from glm import vec3, translate, mat4x4, mat4
+from glm import dvec3, vec3, translate, mat4x4
 
 from meshes.cube_mesh import CubeMesh
 
@@ -12,9 +12,6 @@ class VoxelMarker:
         self.handler = voxel_handler
         self.game = self.handler.game
         self.position = vec3(0.0)  # Initial position of the marker (default at origin)
-        self.matrix_model = (
-            self.get_model_matrix()
-        )  # Initial model matrix (based on position)
         self.mesh = CubeMesh(
             self.game
         )  # The mesh that visually represents the marker (a cube)
@@ -43,7 +40,8 @@ class VoxelMarker:
     def get_model_matrix(self) -> mat4x4:
         # Construct and return the model matrix using the marker's position
         # This is used to translate the marker mesh in 3D space
-        return translate(mat4(), vec3(self.position))
+        # (relatively to the camera, see `Camera.eye`)
+        return translate(vec3(dvec3(self.position) - self.game.player.eye))
 
     def render(self) -> None:
         # Render the marker only if a voxel is being hovered over or interacted with

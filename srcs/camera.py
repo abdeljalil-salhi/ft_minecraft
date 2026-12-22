@@ -86,11 +86,18 @@ class Camera:
 
     def update_view_matrix(self) -> None:
         """
-        Recalculate the view matrix using the current position and orientation.
-        Eye height is added to simulate a player's viewpoint.
+        Recalculate the view matrix using the current orientation.
+        It only contains the rotation: the camera is always at (0, 0, 0) (see `eye`).
         """
-        eye_position = vec3(self.position + dvec3(0, EYE_HEIGHT, 0))
-        self.matrix_view = lookAt(eye_position, eye_position + self.forward, self.up)
+        self.matrix_view = lookAt(vec3(0), self.forward, self.up)
+
+    @property
+    def eye(self) -> dvec3:
+        """
+        Position of the camera. Everything is drawn relatively to it: the GPU uses 32-bit
+        numbers, which are not precise enough for positions far from the origin.
+        """
+        return self.position + dvec3(0, EYE_HEIGHT, 0)
 
     def update_vectors(self) -> None:
         """

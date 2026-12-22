@@ -1,10 +1,9 @@
 from typing import TYPE_CHECKING
 
-from moderngl import CULL_FACE, DEPTH_TEST
-
 from objects.hud import HUD
 from objects.clouds import Clouds
 from objects.voxel_marker import VoxelMarker
+from srcs.renderer import Renderer
 from srcs.world import World
 
 if TYPE_CHECKING:
@@ -32,6 +31,9 @@ class Scene:
         # Create cloud system (procedural sky clouds)
         self.clouds = Clouds(self.game)
 
+        # Draws everything above, with the shadows and the effects
+        self.renderer = Renderer(self.game)
+
     def update(self) -> None:
         """
         Update the game world and all its dynamic components.
@@ -43,29 +45,6 @@ class Scene:
 
     def render(self) -> None:
         """
-        Render all components of the scene in the correct order.
+        Render all components of the scene (see `Renderer` for the order).
         """
-
-        # Render world terrain/chunks (opaque geometry first)
-        self.world.render()
-
-        # Disable back-face culling so clouds and water render fully
-        self.game.context.disable(CULL_FACE)
-
-        # Render procedural clouds and water surface
-        # Clouds are rendered without culling to ensure they are always visible
-        # The water has to be visible from above and from below
-        if not self.game.player.is_underwater:
-            self.clouds.render()
-        self.world.render_water()
-
-        # Re-enable face culling for performance (for next objects)
-        self.game.context.enable(CULL_FACE)
-
-        # Render voxel marker (e.g., highlighted block under the cursor)
-        self.voxel_marker.render()
-
-        self.game.context.disable(DEPTH_TEST)  # Disable depth test for 2D HUD rendering
-        # Render the HUD (heads-up display) on top of everything else
-        self.hud.render()
-        self.game.context.enable(DEPTH_TEST)  # Re-enable if needed
+        self.renderer.render(self)

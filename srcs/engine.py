@@ -14,6 +14,8 @@ from pygame import (
     QUIT,
     K_f,
     K_h,
+    K_o,
+    K_p,
     K_t,
     K_1,
     K_2,
@@ -36,7 +38,7 @@ from moderngl import BLEND, CULL_FACE, DEPTH_TEST, create_context
 from sys import exit
 
 from objects.inventory import Inventory
-from objects.texturing import SKYBOX_COLOR, UNDERWATER_COLOR
+from objects.texturing import SKYBOX_COLOR
 from settings import WINDOW_RESOLUTION, WINDOW_TITLE
 from srcs.mixer import Mixer
 from srcs.player import Player
@@ -129,8 +131,6 @@ class Engine:
         display.set_caption(f"{WINDOW_TITLE} - {self.clock.get_fps():.0f}fps")
 
     def render(self) -> None:
-        is_underwater = self.player.is_underwater
-        self.context.clear(color=UNDERWATER_COLOR if is_underwater else SKYBOX_COLOR)
         self.scene.render()
         display.flip()
 
@@ -152,6 +152,10 @@ class Engine:
                 elif e.key == K_t:
                     self.textures_enabled = not self.textures_enabled
                     self.shader.chunk["textures_enabled"].value = self.textures_enabled
+                elif e.key == K_o:
+                    self.scene.renderer.ssao_enabled ^= True
+                elif e.key == K_p:
+                    self.scene.renderer.shadows_enabled ^= True
                 elif e.key == K_f:
                     self.player.toggle_flying()
                 if e.key == K_1:

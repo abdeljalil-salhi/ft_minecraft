@@ -21,21 +21,14 @@ uniform int shading_mode;
 // Outputs to the fragment shader
 out vec3 voxel_color;              // Final color for this voxel
 out vec2 uv;                       // UV coordinate for this vertex
-out float shading;                 // Shading intensity based on face direction and AO
+out float shading;                 // Baked AO
+out vec3 relative_position;        // Position from the camera, in the world's axes
 
 
 // Ambient Occlusion brightness levels (0 = darkest, 3 = brightest)
 const float ao_values[4] = float[4](
     0.1, 0.25,
     0.5, 1.0
-);
-
-// Base shading per face direction (top, bottom, right, left, front, back)
-const float face_shading[7] = float[7](
-    1.0, 0.5,  // top, bottom
-    0.5, 0.8,  // right, left
-    0.5, 0.8,  // front, back
-    1.0        // plants
 );
 
 // 4 UV coordinates for a quad (2 triangles per face)
@@ -125,10 +118,11 @@ void main()
     if (shading_mode == 0)
         shading = 1.0;  // Flat shading
     else if (shading_mode == 1)
-        shading = face_shading[face_id];  // Directional lighting
+        shading = 1.0;  // Directional lighting (see chunk.frag)
     else if (shading_mode == 2)
-        shading = face_shading[face_id] * ao_values[ao_id];  // Directional + AO
+        shading = ao_values[ao_id];  // Directional + AO
     
     // Final position in clip space
-    gl_Position = matrix_projection * matrix_view * matrix_model * vec4(in_position, 1.0);
+    relative_position = (matrix_model * vec4(in_position, 1.0)).xyz;
+    gl_Position = matrix_projection * matrix_view * vec4(relative_position, 1.0);
 }

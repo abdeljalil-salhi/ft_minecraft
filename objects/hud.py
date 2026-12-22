@@ -22,6 +22,9 @@ class HUD:
         textures_enabled = "on" if self.game.textures_enabled else "off"
         shading_mode = self.game.shading_mode
         flying = "on" if self.player.is_flying else "off"
+        renderer = self.game.scene.renderer
+        shadows = "on" if renderer.shadows_enabled else "off"
+        ssao = "on" if renderer.ssao_enabled else "off"
         go_through = "on" if GO_THROUGH else "off"
         return (
             f"FPS: {fps:.0f}\n"
@@ -29,6 +32,8 @@ class HUD:
             f"flying: {flying}\n"
             f"textures: {textures_enabled}\n"
             f"shading: {shading_mode}\n"
+            f"shadows: {shadows}\n"
+            f"ssao: {ssao}\n"
             f"go_through: {go_through}"
         )
 
