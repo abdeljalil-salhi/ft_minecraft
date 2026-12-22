@@ -1,13 +1,13 @@
 <h1 align="center">
-	📖 ft_vox - 42 Project
+	📖 ft_minecraft - 42 Project
 </h1>
 
 <p align="center">
-	<img alt="GitHub code size in bytes" src="https://img.shields.io/github/languages/code-size/abdeljalil-salhi/ft_vox?color=lightblue" />
-	<img alt="Number of lines of code" src="https://img.shields.io/tokei/lines/github/abdeljalil-salhi/ft_vox?color=critical" />
-	<img alt="Code language count" src="https://img.shields.io/github/languages/count/abdeljalil-salhi/ft_vox?color=yellow" />
-	<img alt="GitHub top language" src="https://img.shields.io/github/languages/top/abdeljalil-salhi/ft_vox?color=blue" />
-	<img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/abdeljalil-salhi/ft_vox?color=green" />
+	<img alt="GitHub code size in bytes" src="https://img.shields.io/github/languages/code-size/abdeljalil-salhi/ft_minecraft?color=lightblue" />
+	<img alt="Number of lines of code" src="https://img.shields.io/tokei/lines/github/abdeljalil-salhi/ft_minecraft?color=critical" />
+	<img alt="Code language count" src="https://img.shields.io/github/languages/count/abdeljalil-salhi/ft_minecraft?color=yellow" />
+	<img alt="GitHub top language" src="https://img.shields.io/github/languages/top/abdeljalil-salhi/ft_minecraft?color=blue" />
+	<img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/abdeljalil-salhi/ft_minecraft?color=green" />
 </p>
 
 ---
@@ -21,11 +21,16 @@
 ## Play
 
 ```bash
-pip install -r requirements.txt
+./install.sh                # installs the libraries in venv/
+source venv/bin/activate
+
 python3 main.py                                  # alone
 python3 server.py                                # start a multiplayer server
 python3 main.py --join <address> --name <name>   # join it
 ```
+
+The first launch is longer: the terrain generation is compiled, then kept in `.cache/`.
+All the players of a server need the same `SEED` in `settings.py`.
 
 | Key (AZERTY) | Action |
 |---|---|
