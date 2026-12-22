@@ -121,14 +121,14 @@ class VoxelHandler:
             if self.game.player.is_touching_voxel(position):
                 return
 
-            self.game.mixer.put_sound.play()
+            self.game.mixer.play("put", volume=0.5)
             self.world.set_voxel(tuple(position), self.new_voxel_id)
             self.inventory.use_selected_item()
             self.new_voxel_id = self.inventory.get_selected_item()
 
     def remove_voxel(self) -> None:
         if self.voxel_id:
-            self.game.mixer.harvest_sound.play()
+            self.game.mixer.play("harvest", volume=0.5)
             self.world.remove_voxel(tuple(self.voxel_world_position))
             self.inventory.add(int(self.voxel_id))
             # Already dug: don't pick it up twice with 2 clicks in the same frame

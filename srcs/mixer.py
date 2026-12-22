@@ -1,41 +1,157 @@
-from pygame import mixer
+from math import hypot
+from random import choice
+from threading import Thread
+from typing import TYPE_CHECKING
+
+from glm import dot, dvec3
+from pygame import error, mixer
+
+from srcs.biomes import Biome, get_column
+
+if TYPE_CHECKING:
+    from srcs.engine import Engine
+
+MUSIC = {
+    Biome.FOREST: "soundtrack/minecraft",
+    Biome.SAKURA: "soundtrack/subwoofer_lullaby",
+    Biome.SWAMP: "music/swamp",
+    Biome.SAVANNA: "music/savanna",
+    Biome.DESERT: "music/desert",
+    Biome.CANYON: "music/canyon",
+    Biome.MOUNTAIN: "music/mountain",
+}
+EFFECTS = (
+    *("step_0", "step_1", "step_2", "swim", "splash", "swing", "hurt", "death"),
+    *("zombie", "fuse", "explosion"),
+)
+
+MUSIC_VOLUME = 0.45
+FADE_TIME = 5.0  # Seconds to go from a music to another
+BIOME_DELAY = 2.0  # Seconds in a biome before changing the music
+HEARING_DISTANCE = 32.0  # The sounds further than that are silent
 
 
 class Mixer:
     """
-    Handles sound playback in the game, including background music and sound effects.
+    Handles sound playback in the game: a music for each biome, and the sound effects.
+
+    Without any audio device, the game must still work: everything is just silent.
     """
 
-    def __init__(self) -> None:
-        # Initialize the pygame mixer for sound playback
-        mixer.init()
+    def __init__(self, game: "Engine") -> None:
+        self.game = game
+        self.is_enabled = False
+        try:
+            # Initialize the pygame mixer for sound playback
+            mixer.init()
+            mixer.set_num_channels(32)
+            # The first channels are only for the music, 1 per biome
+            mixer.set_reserved(len(Biome))
 
-        # List of soundtrack file paths to be played as background music
-        self.soundtracks = [
-            "assets/sounds/soundtrack/minecraft.ogg",
-            "assets/sounds/soundtrack/subwoofer_lullaby.ogg",
-        ]
-        self.current_soundtrack = 0  # Index of the currently selected soundtrack
+            self.effects = {
+                name: mixer.Sound(f"assets/sounds/{name}.ogg") for name in EFFECTS
+            }
+            # Load and configure the sounds for harvesting and placing a block
+            self.effects["harvest"] = mixer.Sound("assets/sounds/harvest.wav")
+            self.effects["put"] = mixer.Sound("assets/sounds/put.wav")
+            self.is_enabled = True
+        except (error, OSError) as problem:
+            print(f"No sound: {problem}")
 
-        # Load and configure the sound effect for harvesting an item
-        self.harvest_sound = mixer.Sound("assets/sounds/harvest.wav")
-        self.harvest_sound.set_volume(0.5)
+        self.music: dict[Biome, mixer.Sound] = {}
+        self.volumes = {biome: 0.0 for biome in Biome}
+        self.loading: set[Biome] = set()
+        self.biome: Biome = None  # Its music is playing
+        self.next_biome: Biome = None  # Where the player is
+        self.next_biome_time = 0.0  # Time spent in it
 
-        # Load and configure the sound effect for placing a block
-        self.put_sound = mixer.Sound("assets/sounds/put.wav")
-        self.put_sound.set_volume(0.5)
+    # ---------------------------------------------------------------- Music
 
-    def play_soundtrack(self) -> None:
+    def update(self) -> None:
+        """Chooses the music from the biome, and moves the volumes. Called every frame."""
+        if not self.is_enabled:
+            return
+        delta_time = min(self.game.delta_time * 0.001, 0.1)
+        position = self.game.player.position
+        biome = Biome(get_column(int(position.x // 1), int(position.z // 1))[1])
+
+        # Don't change when only crossing a small part of a biome
+        self.next_biome_time += delta_time
+        if biome != self.next_biome:
+            self.next_biome, self.next_biome_time = biome, 0.0
+        if self.biome is None or self.next_biome_time > BIOME_DELAY:
+            self.biome = self.next_biome
+
+        if self.biome not in self.music:
+            self.load_music(self.biome)
+
+        # Both musics are heard during the transition: one goes up, the other goes down
+        for biome, sound in list(self.music.items()):
+            target = 0.0
+            if biome == self.biome:
+                target = 0.4 if self.game.player.is_underwater else 1.0
+            step = delta_time / FADE_TIME
+            change = min(max(target - self.volumes[biome], -step), step)
+            self.volumes[biome] += change
+
+            channel = mixer.Channel(biome.value)
+            channel.set_volume(self.volumes[biome] * MUSIC_VOLUME)
+            if self.volumes[biome] > 0 and not channel.get_busy():
+                channel.play(sound, loops=-1)
+                channel.set_volume(self.volumes[biome] * MUSIC_VOLUME)
+            elif self.volumes[biome] <= 0 and channel.get_busy():
+                channel.stop()
+
+    def load_music(self, biome: Biome) -> None:
+        """Reading a long file takes time: done in another thread, to not freeze."""
+        if biome in self.loading:
+            return
+        self.loading.add(biome)
+
+        def load() -> None:
+            try:
+                self.music[biome] = mixer.Sound(f"assets/sounds/{MUSIC[biome]}.ogg")
+            except (error, OSError) as problem:
+                print(f"Can't play the music of {biome.name}: {problem}")
+
+        Thread(target=load, daemon=True).start()
+
+    # ---------------------------------------------------------------- Effects
+
+    def play(self, name: str, position: dvec3 = None, volume: float = 1.0) -> None:
         """
-        Plays the next soundtrack in the list if no music is currently playing.
-        Automatically loops through the list of soundtracks.
-        """
-        if not mixer.music.get_busy():  # Check if music is not currently playing
-            # Load and play the current soundtrack
-            mixer.music.load(self.soundtracks[self.current_soundtrack])
-            mixer.music.play()
+        Plays a sound effect.
 
-            # Move to the next soundtrack (loops back to the first one)
-            self.current_soundtrack = (self.current_soundtrack + 1) % len(
-                self.soundtracks
-            )
+        Args:
+            name (str): One of EFFECTS, "harvest" or "put".
+            position (dvec3): Where it comes from. None for our own sounds.
+            volume (float): Between 0 and 1.
+        """
+        if not self.is_enabled:
+            return
+        left = right = volume
+        if position is not None:
+            offset = position - self.game.player.eye
+            distance = hypot(*offset)
+            if distance >= HEARING_DISTANCE:
+                return
+            volume *= (1 - distance / HEARING_DISTANCE) ** 2
+            # Louder in the ear that is on its side
+            side = dot(offset, dvec3(self.game.player.right)) / max(distance, 1.0)
+            left = volume * min(1 - 0.7 * side, 1.0)
+            right = volume * min(1 + 0.7 * side, 1.0)
+
+        channel = mixer.find_channel()
+        if channel:  # None if too many sounds are already playing
+            channel.play(self.effects[name])
+            channel.set_volume(left, right)
+
+    def play_step(
+        self, position: dvec3 = None, is_in_water: bool = False, volume: float = 0.5
+    ) -> None:
+        name = "swim" if is_in_water else choice(("step_0", "step_1", "step_2"))
+        self.play(name, position, volume)
+
+    def stop(self) -> None:
+        if self.is_enabled:
+            mixer.stop()

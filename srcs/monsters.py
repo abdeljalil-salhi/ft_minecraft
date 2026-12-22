@@ -97,6 +97,12 @@ class Monster(Body):
             self.server.hurt_player(target, ZOMBIE_DAMAGE)
 
     def apply_physics(self, delta_time: float) -> None:
+        # Never stay inside of a voxel (placed by a player): go up to get out
+        if not self.is_position_valid(self.position):
+            self.position.y += 5 * delta_time
+            self.fall_speed = 0.0
+            return
+
         movement = dvec3(cos(self.yaw), 0, sin(self.yaw)) * self.speed + self.push
         movement *= delta_time
         self.push *= max(1 - 6 * delta_time, 0)

@@ -118,7 +118,7 @@ class Engine:
         self.inventory = Inventory(self)
         self.shader = Shader(self)
         self.scene = Scene(self)
-        self.mixer = Mixer()
+        self.mixer = Mixer(self)
 
         self.player.on_init()
 
@@ -148,7 +148,7 @@ class Engine:
                 case "edits":
                     self.scene.world.set_voxels(message["voxels"])
                 case "event":
-                    self.scene.entities.play_event(message["name"], message["id"])
+                    self.scene.entities.play_event(message)
                 case "respawn":
                     self.player.respawn()
         if not self.network.is_connected:
@@ -214,9 +214,10 @@ class Engine:
             self.handle_events()
             self.update()
             self.render()
-            self.mixer.play_soundtrack()
+            self.mixer.update()
         self.scene.world.stop()
         self.network.close()
+        self.mixer.stop()
         show_cursor()
         quit()
         exit()

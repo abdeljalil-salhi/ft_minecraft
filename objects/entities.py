@@ -1,9 +1,11 @@
-from math import exp, hypot, pi, sin
+from math import exp, floor, hypot, pi, sin
+from random import random
 from typing import TYPE_CHECKING
 
 from glm import dvec3, mat4, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
+from objects.texturing import Texture, is_solid
 from settings import MAX_RAY_DISTANCE
 
 if TYPE_CHECKING:
@@ -31,11 +33,17 @@ class Entity:
         self.yaw = self.target_yaw = yaw
         self.pitch = 0.0
         self.is_exploding = False
+        self.was_exploding = False  # At the previous frame
 
         self.walk = 0.0  # Progress of the steps
         self.walk_strength = 0.0  # 0 = not moving, 1 = walking
         self.swing = 0.0  # Remaining time of the animations
         self.hurt = 0.0
+
+    @property
+    def steps(self) -> int:
+        """Number of steps since the beginning."""
+        return int(self.walk / pi)
 
     def update(self, delta_time: float) -> None:
         # The server only sends 20 positions per second: get closer to the last one
@@ -136,9 +144,15 @@ class Entities:
         entity.target_yaw = yaw
         return entity
 
-    def play_event(self, name: str, id: int) -> None:
-        """Starts the animation of an event."""
-        if id == self.game.network.id:
+    def play_event(self, message: dict) -> None:
+        """Starts the animation and the sound of an event."""
+        name, id = message["name"], message["id"]
+        is_own = id == self.game.network.id
+        position = None if is_own else dvec3(*message["position"])
+        if name in ("swing", "hurt", "death", "explosion"):
+            self.game.mixer.play(name, position)
+
+        if is_own:
             if name == "hurt":
                 self.game.player.hurt_time = HURT_TIME
             return
@@ -152,7 +166,27 @@ class Entities:
         delta_time = min(self.game.delta_time * 0.001, 0.1)
         self.swing = max(self.swing - delta_time, 0)
         for entity in self.entities.values():
+            steps, was_exploding = entity.steps, entity.was_exploding
             entity.update(delta_time)
+            self.play_sounds(entity, steps, was_exploding, delta_time)
+
+    def play_sounds(
+        self, entity: Entity, steps: int, was_exploding: bool, delta_time: float
+    ) -> None:
+        """Steps, growls... These are not sent by the server: we guess them."""
+        if entity.steps != steps:
+            x, y, z = (floor(axis) for axis in entity.position)
+            world = self.game.scene.world
+            is_in_water = world.get_voxel(x, y, z) == Texture.WATER.value
+            # No step when flying
+            if is_in_water or is_solid(world.get_voxel(x, y - 1, z)):
+                self.game.mixer.play_step(entity.position, is_in_water, 0.9)
+        if entity.is_exploding and not was_exploding:
+            self.game.mixer.play("fuse", entity.position)
+        entity.was_exploding = entity.is_exploding
+        # A growl every 7 seconds on average
+        if entity.kind == ZOMBIE and random() < delta_time / 7:
+            self.game.mixer.play("zombie", entity.position)
 
     def get_target(self) -> Entity | None:
         """Returns the closest monster in front of the player, if no voxel hides it."""

@@ -1,0 +1,127 @@
+"""
+Creates the ambient music of the biomes and the sound effects, from simple waves.
+
+Run it from the root of the project: python3 tools/make_sounds.py
+It needs soundfile (pip install soundfile). The game itself doesn't.
+"""
+
+from os import makedirs
+
+import numpy as np
+import soundfile
+
+RATE = 44100
+rng = np.random.default_rng(3)
+
+
+def times(seconds: float) -> np.ndarray:
+    return np.arange(int(seconds * RATE)) / RATE
+
+
+def noise(seconds: float, low: float, high: float) -> np.ndarray:
+    """Random noise, keeping only the frequencies between low and high (in Hz)."""
+    size = int(seconds * RATE)
+    spectrum = np.fft.rfft(rng.standard_normal(size))
+    frequencies = np.fft.rfftfreq(size, 1 / RATE)
+    spectrum *= np.exp(-((low / np.maximum(frequencies, 1)) ** 4))
+    spectrum *= np.exp(-((frequencies / high) ** 4))
+    sound = np.fft.irfft(spectrum, size)
+    return sound / np.abs(sound).max()
+
+
+def fade_out(seconds: float, speed: float) -> np.ndarray:
+    """Volume going down from 1 to 0, without a click at the start and at the end."""
+    t = times(seconds)
+    return np.exp(-t * speed) * np.minimum(t / 0.004, 1) * np.minimum((seconds - t) / 0.02, 1)
+
+
+def slide(seconds: float, start: float, end: float) -> np.ndarray:
+    """A note whose frequency goes from start to end, with some harmonics."""
+    frequency = start * (end / start) ** (times(seconds) / seconds)
+    phase = 2 * np.pi * np.cumsum(frequency) / RATE
+    return np.sin(phase) + 0.5 * np.sin(2 * phase) + 0.3 * np.sin(3 * phase)
+
+
+def save(name: str, sound: np.ndarray, volume: float) -> None:
+    sound = sound / np.abs(sound).max() * volume
+    with soundfile.SoundFile(
+        f"assets/sounds/{name}.ogg", "w", RATE, sound.ndim, format="OGG", subtype="VORBIS"
+    ) as file:
+        # By small blocks: libsndfile crashes with a big one
+        for start in range(0, len(sound), 8192):
+            file.write(sound[start : start + 8192])
+
+
+def make_music(name: str, chords: list, bells: list, wind: tuple, bell_volume: float):
+    """
+    A calm loop: long chords, a few random notes, and some wind or water behind.
+    Everything that goes over the end continues at the start, so the loop is invisible.
+
+    Notes are in semitones from A (220 Hz).
+    """
+    chord_time = 8.0
+    size = int(chord_time * len(chords) * RATE)
+    music = np.zeros((size, 2))
+
+    def add(sound: np.ndarray, start: float, balance: float) -> None:
+        index = (int(start * RATE) + np.arange(len(sound))) % size
+        music[index, 0] += sound * (1 - balance)
+        music[index, 1] += sound * balance
+
+    t = times(chord_time + 4)
+    volume = np.sin(np.pi * t / t[-1]) ** 2
+    for i, chord in enumerate(chords):
+        for note in chord:
+            frequency = 220 * 2 ** (note / 12)
+            for detune in (-0.4, 0.4):  # 2 close notes sound warmer than 1
+                wave = np.sin(2 * np.pi * (frequency + detune) * t)
+                wave += 0.25 * np.sin(4 * np.pi * (frequency + detune) * t)
+                add(wave * volume * 0.16, i * chord_time, 0.5 + detune * 0.6)
+
+    for _ in range(len(chords) * 3):
+        t = times(4)
+        frequency = 440 * 2 ** (rng.choice(bells) / 12)
+        bell = np.sin(2 * np.pi * frequency * t) + 0.3 * np.sin(6 * np.pi * frequency * t)
+        start = rng.integers(0, len(chords) * 16) * 0.5  # On the rhythm
+        add(bell * fade_out(4, 1.6) * bell_volume, start, rng.uniform(0.2, 0.8))
+
+    low, high, wind_volume = wind
+    seconds = size / RATE
+    # A whole number of periods: it loops too
+    waves = 0.6 + 0.4 * np.sin(2 * np.pi * 5 * times(seconds) / seconds)
+    for side in range(2):
+        music[:, side] += noise(seconds, low, high)[:size] * waves * wind_volume
+    save(f"music/{name}", music, 0.7)
+
+
+makedirs("assets/sounds/music", exist_ok=True)
+
+# Forest and sakura use the soundtracks
+make_music("swamp", [(-12, -5, 0, 3), (-14, -5, 1, 2), (-12, -4, 0, 3), (-13, -6, -1, 2)],
+           [0, 3, 6, 7], (200, 700, 0.35), 0.10)
+make_music("savanna", [(-12, 0, 4, 7), (-7, 0, 5, 9), (-12, 0, 4, 9), (-5, 2, 7, 11)],
+           [0, 2, 4, 7, 9, 12], (900, 3000, 0.10), 0.22)
+make_music("desert", [(-12, 0, 1, 7), (-12, 0, 4, 7), (-11, 1, 5, 8), (-12, 0, 1, 7)],
+           [0, 1, 4, 5, 7, 8, 12], (300, 1200, 0.30), 0.18)
+make_music("canyon", [(-17, -5, 0, 7), (-19, -7, 0, 5), (-17, -5, 2, 7), (-14, -2, 3, 5)],
+           [0, 3, 5, 7, 10], (150, 600, 0.40), 0.20)
+make_music("mountain", [(-12, 0, 7, 14), (-16, -4, 3, 11), (-9, 3, 7, 10), (-14, -2, 5, 9)],
+           [7, 10, 12, 14, 19, 22], (400, 2000, 0.40), 0.14)
+
+for i in range(3):
+    step = noise(0.13, 150, 900 + 250 * i) * fade_out(0.13, 32)
+    save(f"step_{i}", step, 0.5)
+t = times(0.55)
+save("swim", noise(0.55, 250, 1400) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)
+save("splash", noise(0.8, 300, 3500) * fade_out(0.8, 6), 0.8)
+t = times(0.18)
+save("swing", noise(0.18, 700, 2600) * np.sin(np.pi * t / t[-1]) ** 2, 0.4)
+save("hurt", slide(0.22, 300, 130) * fade_out(0.22, 9) + 0.6 * noise(0.22, 100, 900) * fade_out(0.22, 20), 0.7)
+save("death", slide(0.7, 240, 60) * fade_out(0.7, 4), 0.7)
+t = times(1.3)
+growl = slide(1.3, 95, 68) * (0.6 + 0.4 * np.sin(2 * np.pi * 23 * t))
+save("zombie", (growl + 0.4 * noise(1.3, 100, 700)) * np.sin(np.pi * t / t[-1]), 0.6)
+t = times(1.5)
+save("fuse", noise(1.5, 2500, 9000) * (0.2 + 0.8 * t / t[-1]) * np.minimum((1.5 - t) / 0.02, 1), 0.5)
+boom = noise(1.8, 20, 300) * fade_out(1.8, 3) + 0.4 * noise(1.8, 200, 3000) * fade_out(1.8, 9)
+save("explosion", np.tanh(3 * boom), 0.95)

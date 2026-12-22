@@ -81,6 +81,7 @@ class Player(Camera):
         self.is_underwater = False  # The eyes are in the water
 
         self.health = 20  # Decided by the server
+        self.step_distance = 0.0  # Since the last sound of a step
         self.hurt_time = 0.0  # Remaining time of the red screen
         self.is_waiting_ground = False  # See `respawn`
 
@@ -97,11 +98,25 @@ class Player(Camera):
         Update the player's state based on input events and call camera update logic.
         Should be called every frame.
         """
+        previous_position = dvec3(self.position)
         self.keyboard_events()
+        self.play_steps(length(self.position - previous_position))
         self.mouse_events()
+        was_swimming = self.is_swimming
         self.is_swimming = self.is_in_water(PLAYER_HEIGHT * 0.4)
+        if self.is_swimming and not was_swimming and self.fall_speed > 5:
+            self.game.mixer.play("splash")
         self.is_underwater = self.is_in_water(EYE_HEIGHT)
         super().update()
+
+    def play_steps(self, distance: float) -> None:
+        """Plays the sound of a step, or of a swimming movement, every few voxels."""
+        if self.is_flying or not (self.is_on_ground or self.is_swimming):
+            return
+        self.step_distance += distance
+        if self.step_distance > (2.4 if self.is_swimming else 1.9):
+            self.step_distance = 0.0
+            self.game.mixer.play_step(is_in_water=self.is_swimming, volume=0.35)
 
     def handle_mouse_events(self, event) -> None:
         """
@@ -116,6 +131,7 @@ class Player(Camera):
                 entities = self.game.scene.entities
                 entities.swing = SWING_TIME
                 self.game.network.send({"type": "swing"})
+                self.game.mixer.play("swing", volume=0.5)
                 target = entities.get_target()
                 if target:
                     self.game.network.send({"type": "attack", "id": target.id})
