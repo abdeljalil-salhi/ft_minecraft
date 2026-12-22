@@ -1,5 +1,5 @@
 """
-Creates assets/panorama.jpg, the landscape behind the main menu: 6 photos taken by the game
+Creates the images of assets/panorama, the landscape behind the main menu: 6 photos taken by the game
 itself, one for each side of a cube around the camera.
 
 Usage: python3 tools/make_panorama.py [x y z]
@@ -21,7 +21,14 @@ from objects.menu import PANORAMA  # noqa: E402
 from srcs.engine import Engine  # noqa: E402
 from srcs.worlds import create_world, delete_world  # noqa: E402
 
-SIZE = 768
+# In pixels, for each side. Smaller than what the screen shows of it, it would be blurry
+SIZE = 2048
+# The photos are taken larger, then reduced: the edges of the voxels are smoother
+CROPPED_SIZE = 2 * SIZE
+# And a bit wider, then cropped: the SSAO is wrong at the borders of an image, because it
+# doesn't know what is outside. It would be visible where 2 photos touch each other
+MARGIN = 256
+PHOTO_SIZE = CROPPED_SIZE + 2 * MARGIN
 SEED = 16
 POSITION = (0, 82, 0)
 # Direction of the camera, and what is at the top of the photo
@@ -39,7 +46,11 @@ class Camera(Engine):
     """The game in a hidden and square window, without what is drawn over the world."""
 
     def create_window(self) -> None:
-        super().create_window((SIZE, SIZE), HIDDEN)
+        super().create_window((256, 256), HIDDEN)
+
+    def get_window_resolution(self) -> tuple[int, int]:
+        """The images are not limited by the size of the window: it's never displayed."""
+        return PHOTO_SIZE, PHOTO_SIZE
 
     def grab_mouse(self) -> None: ...
 
@@ -52,8 +63,10 @@ class Camera(Engine):
         for _ in range(70):
             self.scene.renderer.render(self.scene)
         pixels = self.scene.renderer.color.read()
-        photo = image.frombytes(pixels, (SIZE, SIZE), "RGBA")
-        return transform.flip(photo, False, True).convert(24)
+        photo = image.frombytes(pixels, (PHOTO_SIZE, PHOTO_SIZE), "RGBA").convert(24)
+        photo = photo.subsurface((MARGIN, MARGIN, CROPPED_SIZE, CROPPED_SIZE))
+        photo = transform.smoothscale(photo, (SIZE, SIZE))
+        return transform.flip(photo, False, True)
 
 
 def main() -> None:
@@ -73,16 +86,15 @@ def main() -> None:
     while jobs.positions_to_load or jobs.voxel_jobs or jobs.mesh_jobs:
         jobs.stream()
         sleep(0.002)
-    # Exactly a side of the cube: 90 degrees, so 1 on each side at a distance of 1
-    game.player.tan_x = game.player.tan_y = 1.0
+    # A side of the cube is 90 degrees: 1 on each side at a distance of 1, plus the margin
+    tangent = PHOTO_SIZE / CROPPED_SIZE
+    game.player.tan_x = game.player.tan_y = tangent
     game.player.frustum.update(game.player)
-    game.shader.set_projection(game.player.get_projection(1.0))
+    game.shader.set_projection(game.player.get_projection(tangent))
     game.scene.clouds.update()
 
-    photos = Surface((6 * SIZE, SIZE))
     for i, side in enumerate(SIDES):
-        photos.blit(game.take_photo(*side), (i * SIZE, 0))
-    image.save(photos, PANORAMA)
+        image.save(game.take_photo(*side), PANORAMA.format(i))
     game.leave_game()
     delete_world(world)
 

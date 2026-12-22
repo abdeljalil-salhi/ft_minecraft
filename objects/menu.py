@@ -61,8 +61,9 @@ SPLASHES = (
 )
 WORLDS_PER_PAGE = 5
 MAX_TEXTS = 200  # Images of texts kept in memory
-PANORAMA = "assets/panorama.jpg"
+PANORAMA = "assets/panorama/{}.jpg"
 PANORAMA_UNIT = 12  # Texture unit (see srcs/renderer.py)
+GL_TEXTURE_CUBE_MAP_SEAMLESS = 0x884F  # Not in moderngl
 PANORAMA_SPEED = 0.03  # In radians per second
 
 
@@ -503,24 +504,20 @@ class Menu:
         )
 
         self.panorama_vao = None
-        # The 6 sides of the landscape (right, left, up, down, back, front) are next to each other in the image
+        # The 6 sides of the landscape: right, left, up, down, back, front
         try:
-            sides = image.load(PANORAMA).convert(24)
+            sides = [image.load(PANORAMA.format(i)).convert(24) for i in range(6)]
         except FileNotFoundError:
-            return  # It's made with the game itself, see tools/make_panorama.py
-        size = sides.get_height()
+            return  # They are made with the game itself, see tools/make_panorama.py
+        # OpenGL wants them as if they were seen from the outside: mirrored
         data = b"".join(
-            # OpenGL wants them as if they were seen from the outside: mirrored
-            image.tobytes(
-                transform.flip(
-                    sides.subsurface((i * size, 0, size, size)), True, False
-                ),
-                "RGB",
-            )
-            for i in range(6)
+            image.tobytes(transform.flip(side, True, False), "RGB") for side in sides
         )
+        size = sides[0].get_height()
         self.panorama = self.game.context.texture_cube((size, size), 3, data)
         self.panorama.filter = (LINEAR, LINEAR)
+        # Also mixes the colors between 2 sides, else their borders are visible
+        self.game.context.enable_direct(GL_TEXTURE_CUBE_MAP_SEAMLESS)
         self.panorama.use(location=PANORAMA_UNIT)
         self.game.shader.panorama["unit_panorama"] = PANORAMA_UNIT
         self.game.shader.panorama["tangents"] = (0.75 * self.width / self.height, 0.75)

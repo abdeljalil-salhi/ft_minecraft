@@ -171,7 +171,7 @@ class Renderer:
 
         self.entity_shadow_map = EntityShadowMap(game)
 
-        size = self.context.screen.size
+        size = game.get_window_resolution()
         self.color = self.create_texture(size, 4, COLOR_UNIT)
         self.normal = self.create_texture(size, 4, NORMAL_UNIT)
         self.depth = self.context.depth_texture(size)
