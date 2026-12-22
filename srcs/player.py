@@ -16,7 +16,7 @@ from pygame import (
     key,
     mouse,
 )
-from glm import cos, dvec3, length, normalize, sin, vec3
+from glm import cos, dvec3, length, normalize, sin
 from settings import (
     CHUNK_SIZE,
     EYE_HEIGHT,
@@ -24,11 +24,9 @@ from settings import (
     GO_THROUGH,
     GRAVITY,
     JUMP_SPEED,
-    KEYBOARD_QWERTY,
     MAX_FALL_SPEED,
     MOUSE_SENSITIVITY,
     PLAYER_HEIGHT,
-    PLAYER_POSITION,
     PLAYER_WIDTH,
     SINK_SPEED,
     SPRINT_MULTIPLIER,
@@ -58,25 +56,19 @@ class Player(Camera):
         game (Engine): Reference to the main game engine.
     """
 
-    def __init__(
-        self,
-        game: "Engine",
-        position: vec3 = PLAYER_POSITION,
-        yaw: float = -90.0,
-        pitch: float = 0.0,
-    ) -> None:
+    def __init__(self, game: "Engine") -> None:
         """
-        Initialize the player with the game engine and camera parameters.
+        Puts the player where it was the last time, or at the start of the world.
 
         Args:
             game (Engine): Game engine instance for accessing world and delta time.
-            position (vec3): Starting position of the player.
-            yaw (float): Initial yaw angle in degrees.
-            pitch (float): Initial pitch angle in degrees.
         """
         self.game = game
         self.window_x, self.window_y = game.get_window_resolution()
-        super().__init__(position, yaw, pitch, self.window_x / self.window_y)
+        x, z = game.network.spawn  # Where a new or dead player appears
+        self.spawn = dvec3(x + 0.5, WORLD_HEIGHT * CHUNK_SIZE, z + 0.5)
+        super().__init__(dvec3(self.spawn), -90, 0, self.window_x / self.window_y)
+        self.set_fov(game.options.fov)
 
         self.is_flying = False
         self.is_on_ground = False
@@ -171,32 +163,32 @@ class Player(Camera):
         Handle mouse movement for adjusting the player's camera rotation.
         Re-centers the mouse to the screen after reading input.
         """
-        if self.game.inventory_screen.is_open:
-            self.game.inventory_screen.update()
-        else:
+        if not self.game.has_cursor:
             mouse_dx, mouse_dy = mouse.get_rel()
+            sensitivity = MOUSE_SENSITIVITY * self.game.options.sensitivity / 100
             if mouse_dx:
-                self.rotate_yaw(delta_x=mouse_dx * MOUSE_SENSITIVITY)
+                self.rotate_yaw(delta_x=mouse_dx * sensitivity)
             if mouse_dy:
-                self.rotate_pitch(delta_y=mouse_dy * MOUSE_SENSITIVITY)
+                self.rotate_pitch(delta_y=mouse_dy * sensitivity)
 
-        # Reset mouse position to center of screen for continuous input
-        mouse.set_pos(self.window_x * 0.5, self.window_y * 0.5)
+            # Reset mouse position to center of screen for continuous input
+            mouse.set_pos(self.window_x * 0.5, self.window_y * 0.5)
 
     def get_wanted_direction(self, key_state) -> dvec3:
         """
         Direction asked by the player with the keyboard: a vector of length 1, or 0 if
         no key is pressed. Going diagonally is not faster than going straight.
         """
+        qwerty = self.game.options.qwerty
         # (W or Z depending on layout) and S
-        forward = key_state[K_w if KEYBOARD_QWERTY else K_z] - key_state[K_s]
+        forward = key_state[K_w if qwerty else K_z] - key_state[K_s]
         # D and (A or Q depending on layout)
-        right = key_state[K_d] - key_state[K_a if KEYBOARD_QWERTY else K_q]
+        right = key_state[K_d] - key_state[K_a if qwerty else K_q]
 
         if self.is_flying:
             # Upward (E or space) and downward (Q or A depending on layout)
             up = (key_state[K_e] or key_state[K_SPACE]) - key_state[
-                K_q if KEYBOARD_QWERTY else K_a
+                K_q if qwerty else K_a
             ]
             direction = (
                 dvec3(self.forward) * forward
@@ -221,7 +213,7 @@ class Player(Camera):
         delta_time = min(self.game.delta_time * 0.001, 0.1)
         self.hurt_time = max(self.hurt_time - delta_time, 0.0)
         key_state = key.get_pressed()
-        if self.game.inventory_screen.is_open:
+        if self.game.has_cursor:
             key_state = defaultdict(bool)  # As if no key was pressed
 
         speed = WALK_SPEED
@@ -297,7 +289,7 @@ class Player(Camera):
 
     def respawn(self) -> None:
         """After dying: goes back to the start, where the chunks may not be loaded yet."""
-        self.position = dvec3(PLAYER_POSITION)
+        self.position = dvec3(self.spawn)
         self.is_flying = False
         self.fall_speed = 0.0
         self.is_waiting_ground = True

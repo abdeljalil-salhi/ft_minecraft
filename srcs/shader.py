@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING
-from glm import mat4, ortho, vec4, translate, scale, rotate, vec3
+from glm import inverse, mat4, ortho, vec4, translate, scale, rotate, vec3
 from moderngl import TRIANGLE_FAN, Program, Texture, VertexArray
 from numpy import array
 
@@ -11,7 +11,7 @@ from objects.texturing import (
     UNDERWATER_DISTANCE,
 )
 from srcs.nether import is_nether
-from settings import CHUNK_SIZE, RENDER_DISTANCE, SSAO_SAMPLES
+from settings import CHUNK_SIZE, SSAO_SAMPLES
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -22,7 +22,6 @@ class Shader:
     def __init__(self, game: "Engine") -> None:
         self.game = game
         self.context = game.context
-        self.player = game.player
         self.chunk = self.get_program("chunk")
         self.voxel_marker = self.get_program("voxel_marker")
         self.water = self.get_program("water")
@@ -33,6 +32,7 @@ class Shader:
         self.model = self.get_program("model", "entity")
         self.entity_shadow = self.get_program("entity_shadow")
         self.sky = self.get_program("screen", "sky")
+        self.panorama = self.get_program("screen", "panorama")
         self.ssao = self.get_program("screen", "ssao")
         self.ssao_blur = self.get_program("screen", "ssao_blur")
 
@@ -87,6 +87,7 @@ class Shader:
         color: vec4 = None,
         texture: Texture = None,
         opacity: float = 1.0,
+        angle: float = 0.0,
     ) -> None:
         """
         Renders a 2D quad in the HUD at the specified position with the given size and color.
@@ -99,10 +100,12 @@ class Shader:
             color (vec4, optional): Color of the quad. Defaults to white if None.
             texture (Texture, optional): Image to display instead of the color.
             opacity (float): Makes the image transparent, between 0 and 1.
+            angle (float): Rotation around its center, in radians.
         """
         self.hud["projection"].write(self.ortho_projection)
         self.hud["position"].write(array([x, y], dtype="f4"))
         self.hud["size"].write(array([w, h], dtype="f4"))
+        self.hud["angle"] = angle
 
         if texture is not None:
             self.hud["use_texture"].value = True
@@ -199,46 +202,57 @@ class Shader:
         """
         Set initial values for shader uniforms that do not change frequently.
         """
-        self.chunk["matrix_projection"].write(self.player.matrix_projection)
         self.chunk["matrix_model"].write(mat4())
         self.chunk["unit_no_texture"] = 0
         self.chunk["unit_texture_array"] = 1
 
-        self.voxel_marker["matrix_projection"].write(self.player.matrix_projection)
         self.voxel_marker["matrix_model"].write(mat4())
         self.voxel_marker["unit_texture"] = 0
 
-        self.water["matrix_projection"].write(self.player.matrix_projection)
         self.water["unit_texture"] = 2
 
         # The fog is the same for everything in the world
         for shader in (self.chunk, self.water, self.entity, self.model):
             shader["skybox_color"].write(SKYBOX_COLOR)
-            shader["render_distance"] = RENDER_DISTANCE * CHUNK_SIZE
             shader["underwater_color"].write(UNDERWATER_COLOR)
             shader["underwater_distance"] = UNDERWATER_DISTANCE
 
-        self.clouds["matrix_projection"].write(self.player.matrix_projection)
         self.clouds["skybox_color"].write(SKYBOX_COLOR)
         self.clouds["cloud_scale"] = CLOUD_SCALE
+
+    def set_projection(self, projection: mat4) -> None:
+        """Must be called when the field of view changes."""
+        for shader in (
+            *(self.chunk, self.voxel_marker, self.water, self.clouds),
+            *(self.entity, self.model, self.ssao),
+        ):
+            shader["matrix_projection"].write(projection)
+        for shader in (self.sky, self.ssao):
+            shader["inverse_projection"].write(inverse(projection))
+
+    def set_render_distance(self, distance: int) -> None:
+        """In chunks: where the fog hides everything."""
+        for shader in (self.chunk, self.water, self.entity, self.model):
+            shader["render_distance"] = distance * CHUNK_SIZE
 
     def update(self) -> None:
         """
         Update the shader program if needed.
         This method can be used to update uniforms or other properties of the shader.
         """
-        self.chunk["matrix_view"].write(self.player.matrix_view)
-        self.voxel_marker["matrix_view"].write(self.player.matrix_view)
-        self.water["matrix_view"].write(self.player.matrix_view)
-        self.entity["matrix_view"].write(self.player.matrix_view)
-        self.model["matrix_view"].write(self.player.matrix_view)
+        player = self.game.player
+        self.chunk["matrix_view"].write(player.matrix_view)
+        self.voxel_marker["matrix_view"].write(player.matrix_view)
+        self.water["matrix_view"].write(player.matrix_view)
+        self.entity["matrix_view"].write(player.matrix_view)
+        self.model["matrix_view"].write(player.matrix_view)
         for shader in (self.chunk, self.water, self.entity, self.model):
-            shader["is_underwater"] = self.player.is_underwater
+            shader["is_underwater"] = player.is_underwater
             shader["skybox_color"].write(self.get_fog_color())
-        self.clouds["matrix_view"].write(self.player.matrix_view)
+        self.clouds["matrix_view"].write(player.matrix_view)
 
     def get_fog_color(self) -> vec3:
-        return NETHER_COLOR if is_nether(self.player.position.x) else SKYBOX_COLOR
+        return NETHER_COLOR if is_nether(self.game.player.position.x) else SKYBOX_COLOR
 
     def get_program(self, shader_name: str, fragment_name: str = None) -> Program:
         """

@@ -10,7 +10,7 @@ from glm import dvec3, length, normalize
 from numpy import ndarray
 
 from objects.texturing import FIRST_PLANT, Texture, is_solid, is_water
-from settings import CHUNK_SIZE, EYE_HEIGHT, SEA_LEVEL, SEED, WORLD_HEIGHT, WORLD_VERSION
+from settings import CHUNK_SIZE, EYE_HEIGHT, SEA_LEVEL, WORLD_HEIGHT, WORLD_VERSION
 from srcs.arrows import Arrow
 from srcs.biomes import get_column
 from srcs.garden import Garden
@@ -29,6 +29,7 @@ from srcs.tnt import TNT_FUSE, Tnt
 from srcs.villages import is_village_position
 from srcs.water import WaterFlow
 from srcs.web_map import WebMap
+from srcs.worlds import WorldFile
 
 MAX_PLAYERS = 16
 MAX_HEALTH = 20
@@ -71,8 +72,9 @@ class ServerWorld:
     chunks are generated when a voxel is read, and the oldest ones are forgotten.
     """
 
-    def __init__(self) -> None:
-        self.save = Save()
+    def __init__(self, file: WorldFile) -> None:
+        self.seed = file.seed
+        self.save = Save(file)
         self.edits = self.save.load_edits()
         self.chunks: OrderedDict[tuple, ndarray] = OrderedDict()
 
@@ -83,7 +85,7 @@ class ServerWorld:
             self.chunks.move_to_end(position)
             return self.chunks[position]
 
-        voxels = build_voxels(position)
+        voxels = build_voxels(position, self.seed)
         for index, voxel_id in self.edits.get(position, {}).items():
             voxels[index] = voxel_id
         self.chunks[position] = voxels
@@ -168,9 +170,10 @@ class GameServer:
     middle, except where there is an `await`.
     """
 
-    def __init__(self, is_local: bool = False) -> None:
+    def __init__(self, is_local: bool = False, file: WorldFile = None) -> None:
         self.is_local = is_local  # Stops when the last player leaves
-        self.world = ServerWorld()
+        self.world = ServerWorld(file or WorldFile("world"))
+        self.is_paused = False  # Only for a local server
         self.players: dict[int, ServerPlayer] = {}
         self.monsters: dict[int, Monster] = {}
         self.arrows: dict[int, Arrow] = {}
@@ -221,6 +224,9 @@ class GameServer:
     async def prepare(self) -> None:
         """Compiles the generation in another thread, to answer the clients meanwhile."""
         await asyncio.to_thread(self.world.get_chunk, (0, 0, 0))
+        # These ones are used later: compiling them then would freeze the world
+        await asyncio.to_thread(is_village_position, self.world.seed, 0, 0)
+        await asyncio.to_thread(get_column, self.world.seed, 0, 0)
         self.is_ready = True
 
     async def stop_if_unused(self) -> None:
@@ -267,10 +273,10 @@ class GameServer:
             raise ValueError("hello expected")
 
         reason = None
-        if (message.get("seed"), message.get("version")) != (SEED, WORLD_VERSION):
+        if message.get("version") != WORLD_VERSION:
             reason = (
-                f"The server has another world. Set SEED = {SEED} in settings.py, "
-                f"and use the same version of the game (world version {WORLD_VERSION})."
+                "The server has another version of the game "
+                f"(world version {WORLD_VERSION})."
             )
         elif len(self.players) >= MAX_PLAYERS:
             reason = "The server is full."
@@ -296,7 +302,13 @@ class GameServer:
             for position, chunk in self.world.edits.items()
             for index, voxel_id in chunk.items()
         ]
-        welcome = {"type": "welcome", "id": player.id, "edits": edits, "player": saved}
+        welcome = {
+            "type": "welcome",
+            "id": player.id,
+            "seed": self.world.seed,
+            "edits": edits,
+            "player": saved,
+        }
         writer.write(encode(welcome))
         self.players[player.id] = player
         self.log(f"{name} joined ({len(self.players)} players)")
@@ -324,6 +336,8 @@ class GameServer:
                     self.light_tnt(*(floor(axis) for axis in position))
             case "eat":
                 player.health = min(player.health + BREAD_HEALTH, MAX_HEALTH)
+            case "pause":
+                self.is_paused = self.is_local and message.get("value") is True
             case "inventory":
                 player.slots = read_slots(message.get("slots"))
                 player.selected = int(read_number(message.get("selected")))
@@ -509,6 +523,8 @@ class GameServer:
             if not self.players:
                 self.monsters.clear()
                 continue
+            if self.is_paused:
+                continue
             try:
                 self.update(delta_time, now)
             except Exception:  # An error must never stop the world for everyone
@@ -591,7 +607,7 @@ class GameServer:
             ):
                 y += 1
         else:
-            y = max(get_column(x, z)[0], SEA_LEVEL + 1)
+            y = max(get_column(self.world.seed, x, z)[0], SEA_LEVEL + 1)
         self.edit_voxels([[x, y, z, Texture.PORTAL.value]])
         self.clear_portal(x, y, z)
         return x, y, z
@@ -665,7 +681,7 @@ class GameServer:
             return
 
         kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
-        if is_village_position(x, z):
+        if is_village_position(self.world.seed, x, z):
             kind = Kind.VILLAGER
         position = dvec3(x + 0.5, y + 1, z + 0.5)
         self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)

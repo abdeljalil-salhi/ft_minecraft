@@ -26,13 +26,13 @@ def get_other_side(x: float) -> float:
 
 
 @njit(cache=True)
-def get_density(x: int, y: int, z: int) -> float:
-    density = noise3(x * 0.022, y * 0.03, z * 0.022)
-    return density + 0.35 * noise3(x * 0.06 + 50.5, y * 0.07, z * 0.06)
+def get_density(seed: int, x: int, y: int, z: int) -> float:
+    density = noise3(seed, x * 0.022, y * 0.03, z * 0.022)
+    return density + 0.35 * noise3(seed, x * 0.06 + 50.5, y * 0.07, z * 0.06)
 
 
 @njit(cache=True)
-def get_ground(wx: int, wy: int, wz: int) -> ndarray:
+def get_ground(seed: int, wx: int, wy: int, wz: int) -> ndarray:
     """
     Returns where the ground is, from 1 voxel under the chunk to 2 above it.
 
@@ -45,7 +45,7 @@ def get_ground(wx: int, wy: int, wz: int) -> ndarray:
         for z in range(size):
             for y in range(size + 2):
                 corners[x, z, y] = get_density(
-                    wx + x * STEP, wy + (y - 1) * STEP, wz + z * STEP
+                    seed, wx + x * STEP, wy + (y - 1) * STEP, wz + z * STEP
                 )
 
     ground = empty((CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE + 3), dtype="bool")
@@ -77,13 +77,13 @@ def get_ground(wx: int, wy: int, wz: int) -> ndarray:
 
 
 @njit(cache=True)
-def generate_nether(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
+def generate_nether(seed: int, voxels: ndarray, wx: int, wy: int, wz: int) -> None:
     """Same as `generate_terrain`, for the chunks of the Nether."""
-    ground = get_ground(wx, wy, wz)  # Starts 1 voxel under the chunk
+    ground = get_ground(seed, wx, wy, wz)  # Starts 1 voxel under the chunk
     for x in range(CHUNK_SIZE):
         for z in range(CHUNK_SIZE):
             px, pz = wx + x, wz + z
-            has_soul_sand = noise2(px * 0.02, pz * 0.02) > 0.3
+            has_soul_sand = noise2(seed, px * 0.02, pz * 0.02) > 0.3
             for y in range(CHUNK_SIZE):
                 py = wy + y
                 if py > CEILING + 6 or not ground[x, z, y + 1]:
@@ -91,10 +91,10 @@ def generate_nether(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
                 voxel_id = Texture.NETHERRACK.value
                 if not ground[x, z, y]:
                     # Groups of glowing voxels under the ceilings
-                    if noise3(px * 0.12, py * 0.12, pz * 0.12) > 0.42:
+                    if noise3(seed, px * 0.12, py * 0.12, pz * 0.12) > 0.42:
                         voxel_id = Texture.GLOWSTONE.value
                 elif has_soul_sand and py < 50 and not ground[x, z, y + 3]:
                     voxel_id = Texture.SOUL_SAND.value
-                elif random3(px, py, pz, 71) < 0.004:
+                elif random3(seed, px, py, pz, 71) < 0.004:
                     voxel_id = Texture.GOLD_ORE.value
                 voxels[x + CHUNK_SIZE * z + CHUNK_AREA * y] = voxel_id

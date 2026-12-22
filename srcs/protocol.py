@@ -3,7 +3,7 @@ The messages between the server and the clients. Each one is a JSON object on it
 line, with a "type":
 
 Client -> server
-    hello    name, seed, version       First message
+    hello    name, version             First message
     move     position, yaw, pitch      Several times per second
     edits    voxels                    Voxels changed: [[x, y, z, voxel id], ...]
     swing                              The player moved its arm (to dig or attack)
@@ -11,11 +11,12 @@ Client -> server
     shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
     light    position                  Lights the TNT at this position
     eat                                Some bread: gives health
+    pause    value                     Stops or continues the time, only when playing alone
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
 Server -> client
-    welcome  id, edits, player         The client is accepted: its id, all the edits, and
-                                       what it had last time (see `ServerPlayer.to_dict`)
+    welcome  id, seed, edits, player   The client is accepted: its id, the seed to generate
+                                       the same world, all the edits, and what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
     state    players, monsters, arrows, tnt

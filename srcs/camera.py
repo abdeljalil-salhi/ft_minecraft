@@ -16,8 +16,8 @@ from glm import (
 
 from settings import (
     GO_THROUGH,
-    HORIZONTAL_FOV,
-    VERTICAL_FOV,
+    ASPECT_RATIO,
+    FOV_DEGREES,
     NEAR,
     FAR,
     PITCH_LIMIT,
@@ -62,17 +62,27 @@ class Camera(Body):
         self.right = vec3(1.0, 0.0, 0.0)
         self.forward = vec3(0.0, 0.0, -1.0)
 
-        # Half of what is visible at a distance of 1. If the window doesn't have the
-        # expected shape, we see more on one side, instead of an image that is stretched
-        self.tan_y = max(tan(VERTICAL_FOV / 2), tan(HORIZONTAL_FOV / 2) / aspect_ratio)
-        self.tan_x = self.tan_y * aspect_ratio
-        self.matrix_projection = perspective(
-            2 * atan(self.tan_y), aspect_ratio, NEAR, FAR
-        )
+        self.aspect_ratio = aspect_ratio
+        self.frustum = Frustum()
+        self.set_fov(FOV_DEGREES)
         self.matrix_view = mat4()
 
-        self.frustum = Frustum(self)
         self.world: "World" = None  # Will be set by the player.on_init method
+
+    def set_fov(self, degrees: float) -> None:
+        """
+        Changes the vertical field of view, for a window of the size of settings.py. If
+        its shape is different, we see more on one side instead of stretching the image.
+        """
+        # Half of what is visible at a distance of 1
+        tangent = tan(radians(degrees) / 2)
+        self.tan_y = max(tangent, tangent * ASPECT_RATIO / self.aspect_ratio)
+        self.tan_x = self.tan_y * self.aspect_ratio
+        self.matrix_projection = self.get_projection(self.tan_y)
+        self.frustum.update(self)
+
+    def get_projection(self, tan_y: float) -> mat4:
+        return perspective(2 * atan(tan_y), self.aspect_ratio, NEAR, FAR)
 
     def update(self) -> None:
         """

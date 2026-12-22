@@ -40,15 +40,23 @@ def place(
 
 
 @njit(cache=True)
-def get_village(cell_x: int, cell_z: int) -> tuple:
+def get_village(seed: int, cell_x: int, cell_z: int) -> tuple:
     """Returns (exists, x, z, biome) for a cell. x and z are the center of the village."""
     space = VILLAGE_CELL - 2 * VILLAGE_RADIUS
-    x = cell_x * VILLAGE_CELL + VILLAGE_RADIUS + int(random3(cell_x, 1, cell_z, 61) * space)
-    z = cell_z * VILLAGE_CELL + VILLAGE_RADIUS + int(random3(cell_x, 2, cell_z, 61) * space)
-    if random3(cell_x, 0, cell_z, 61) > VILLAGE_CHANCE:
+    x = (
+        cell_x * VILLAGE_CELL
+        + VILLAGE_RADIUS
+        + int(random3(seed, cell_x, 1, cell_z, 61) * space)
+    )
+    z = (
+        cell_z * VILLAGE_CELL
+        + VILLAGE_RADIUS
+        + int(random3(seed, cell_x, 2, cell_z, 61) * space)
+    )
+    if random3(seed, cell_x, 0, cell_z, 61) > VILLAGE_CHANCE:
         return False, x, z, 0
 
-    height, biome = get_column(x, z)
+    height, biome = get_column(seed, x, z)
     if biome not in (
         Biome.FOREST.value,
         Biome.SAKURA.value,
@@ -60,14 +68,14 @@ def get_village(cell_x: int, cell_z: int) -> tuple:
     # The ground must be almost flat, and out of the water
     for dx in (-24, 0, 24):
         for dz in (-10, 10):
-            other = get_column(x + dx, z + dz)[0]
+            other = get_column(seed, x + dx, z + dz)[0]
             if other <= SEA_LEVEL + 1 or abs(other - height) > 7:
                 return False, x, z, biome
     return True, x, z, biome
 
 
 @njit(cache=True)
-def find_villages(wx: int, wz: int, margin: int) -> ndarray:
+def find_villages(seed: int, wx: int, wz: int, margin: int) -> ndarray:
     """Returns the villages that can touch a chunk: an array of [x, z, biome]"""
     reach = VILLAGE_RADIUS + margin
     villages = empty((9, 3), dtype="int64")
@@ -78,7 +86,7 @@ def find_villages(wx: int, wz: int, margin: int) -> ndarray:
         for cell_z in range(
             (wz - reach) // VILLAGE_CELL, (wz + CHUNK_SIZE + reach) // VILLAGE_CELL + 1
         ):
-            exists, x, z, biome = get_village(cell_x, cell_z)
+            exists, x, z, biome = get_village(seed, cell_x, cell_z)
             if exists and count < 9:
                 villages[count] = x, z, biome
                 count += 1
@@ -98,23 +106,27 @@ def is_in_village(x: int, z: int, villages: ndarray) -> bool:
 
 @njit(cache=True)
 def add_village(
-    voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int, biome: int
+    seed: int, voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int, biome: int
 ) -> None:
-    add_paths(voxels, wx, wy, wz, x, z)
-    add_well(voxels, wx, wy, wz, x, z)
+    add_paths(seed, voxels, wx, wy, wz, x, z)
+    add_well(seed, voxels, wx, wy, wz, x, z)
     for i in range(len(LOTS)):
         dx, dz = LOTS[i]
         lot_x, lot_z = x + dx, z + dz
-        kind = random3(lot_x, 0, lot_z, 62)
+        kind = random3(seed, lot_x, 0, lot_z, 62)
         if kind < 0.28:
-            add_farm(voxels, wx, wy, wz, lot_x, lot_z)
+            add_farm(seed, voxels, wx, wy, wz, lot_x, lot_z)
         else:
             # The door is on the side of the path
-            add_house(voxels, wx, wy, wz, lot_x, lot_z, biome, -1 if dz > 0 else 1)
+            add_house(
+                seed, voxels, wx, wy, wz, lot_x, lot_z, biome, -1 if dz > 0 else 1
+            )
 
 
 @njit(cache=True)
-def add_paths(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> None:
+def add_paths(
+    seed: int, voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int
+) -> None:
     for dx in range(-31, 32):
         for dz in range(-14, 15):
             is_path = abs(dz) <= 1 or (abs(dx) <= 1)
@@ -123,14 +135,14 @@ def add_paths(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> Non
                 wx <= px < wx + CHUNK_SIZE and wz <= pz < wz + CHUNK_SIZE
             ):
                 continue
-            height = get_column(px, pz)[0]
+            height = get_column(seed, px, pz)[0]
             if height > SEA_LEVEL:
                 place(voxels, wx, wy, wz, px, height - 1, pz, Texture.PATH.value)
 
     # Lamps
     for dx in (-19, -7, 7, 19):
         px, pz = x + dx, z + 2
-        height = get_column(px, pz)[0]
+        height = get_column(seed, px, pz)[0]
         for i in range(3):
             place(voxels, wx, wy, wz, px, height + i, pz, Texture.DARK_WOOD.value)
         place(voxels, wx, wy, wz, px, height + 3, pz, Texture.GLOWSTONE.value)
@@ -148,8 +160,10 @@ def add_foundation(
 
 
 @njit(cache=True)
-def add_well(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> None:
-    y = get_column(x, z)[0]
+def add_well(
+    seed: int, voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int
+) -> None:
+    y = get_column(seed, x, z)[0]
     stone = Texture.COBBLESTONE.value
     for dx in range(-2, 3):
         for dz in range(-2, 3):
@@ -169,8 +183,10 @@ def add_well(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> None
 
 
 @njit(cache=True)
-def add_farm(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> None:
-    y = get_column(x, z)[0]
+def add_farm(
+    seed: int, voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int
+) -> None:
+    y = get_column(seed, x, z)[0]
     for dx in range(-4, 5):
         for dz in range(-4, 5):
             px, pz = x + dx, z + dz
@@ -181,12 +197,13 @@ def add_farm(voxels: ndarray, wx: int, wy: int, wz: int, x: int, z: int) -> None
                 place(voxels, wx, wy, wz, px, y - 1, pz, Texture.WATER.value)
             else:
                 place(voxels, wx, wy, wz, px, y - 1, pz, Texture.FARMLAND.value)
-                stage = min(int(random3(px, 0, pz, 63) * 6), 3)
+                stage = min(int(random3(seed, px, 0, pz, 63) * 6), 3)
                 place(voxels, wx, wy, wz, px, y, pz, Texture.WHEAT_0.value + stage)
 
 
 @njit(cache=True)
 def add_house(
+    seed: int,
     voxels: ndarray,
     wx: int,
     wy: int,
@@ -197,19 +214,25 @@ def add_house(
     door_side: int,
 ) -> None:
     # The materials depend on the biome
-    wall, corner, roof = Texture.OAK_PLANK.value, Texture.WOOD.value, Texture.BRICKS.value
+    wall, corner, roof = (
+        Texture.OAK_PLANK.value,
+        Texture.WOOD.value,
+        Texture.BRICKS.value,
+    )
     if biome == Biome.DESERT.value:
         wall, corner = Texture.LIGHT_TERRACOTTA.value, Texture.TERRACOTTA.value
         roof = Texture.BROWN_TERRACOTTA.value
     elif biome == Biome.SAKURA.value:
         wall, corner = Texture.BIRCH_WOOD.value, Texture.DARK_WOOD.value
         roof = Texture.OAK_PLANK.value
-    elif random3(x, 1, z, 62) < 0.4:
+    elif random3(seed, x, 1, z, 62) < 0.4:
         wall, roof = Texture.STONE_BRICKS.value, Texture.OAK_PLANK.value
 
-    y = get_column(x, z)[0]  # First voxel above the floor
-    size = 3 + int(random3(x, 2, z, 62) * 2)  # From the center to the walls: 3 or 4
-    height = 3 + int(random3(x, 3, z, 62) * 2)
+    y = get_column(seed, x, z)[0]  # First voxel above the floor
+    size = 3 + int(
+        random3(seed, x, 2, z, 62) * 2
+    )  # From the center to the walls: 3 or 4
+    height = 3 + int(random3(seed, x, 3, z, 62) * 2)
 
     for dx in range(-size, size + 1):
         for dz in range(-size, size + 1):
@@ -252,6 +275,6 @@ def add_house(
 
 
 @njit(cache=True)
-def is_village_position(x: int, z: int) -> bool:
+def is_village_position(seed: int, x: int, z: int) -> bool:
     chunk_x, chunk_z = x // CHUNK_SIZE * CHUNK_SIZE, z // CHUNK_SIZE * CHUNK_SIZE
-    return is_in_village(x, z, find_villages(chunk_x, chunk_z, 0))
+    return is_in_village(x, z, find_villages(seed, chunk_x, chunk_z, 0))

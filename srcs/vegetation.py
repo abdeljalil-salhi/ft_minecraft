@@ -57,7 +57,7 @@ def is_leaves(voxel_id: int) -> bool:
 
 @njit(cache=True)
 def add_tree(
-    voxels: ndarray, wx: int, wy: int, wz: int, x: int, y: int, z: int, biome: int
+    seed: int, voxels: ndarray, wx: int, wy: int, wz: int, x: int, y: int, z: int, biome: int
 ) -> None:
     """
     Adds the tree growing at the given position, if there is one.
@@ -68,16 +68,16 @@ def add_tree(
         x, y, z (int): World position of the first voxel above the ground
         biome (int): Biome at this position
     """
-    chance = random3(x, 0, z, 41)
+    chance = random3(seed, x, 0, z, 41)
     if chance > 0.02:
         return  # Most of the positions: stop as early as possible
 
-    kind = random3(x, 0, z, 42)  # Which species
-    size = random3(x, 0, z, 43)  # From 0 (small) to 1 (big)
-    width = random3(x, 0, z, 44)
-    density = 0.65 + 0.35 * random3(x, 0, z, 45)  # Part of the leaves that are present
+    kind = random3(seed, x, 0, z, 42)  # Which species
+    size = random3(seed, x, 0, z, 43)  # From 0 (small) to 1 (big)
+    width = random3(seed, x, 0, z, 44)
+    density = 0.65 + 0.35 * random3(seed, x, 0, z, 45)  # Part of the leaves that are present
     # Some places have more trees than others
-    woods = 0.6 + noise2(x * 0.015 + 20.5, z * 0.015)
+    woods = 0.6 + noise2(seed, x * 0.015 + 20.5, z * 0.015)
 
     if biome == Biome.FOREST.value:
         if chance > 0.016 * woods:
@@ -132,18 +132,18 @@ def add_tree(
     for i in range(height):
         set_voxel(voxels, wx, wy, wz, x, y + i, z, wood)
     add_leaves(
-        voxels, wx, wy, wz, x, y, z, leaves, shape, height, radius, thickness, density
+        seed, voxels, wx, wy, wz, x, y, z, leaves, shape, height, radius, thickness, density
     )
 
     # A beehive under the leaves
-    if biome == Biome.FOREST.value and random3(x, 0, z, 46) < 0.03:
+    if biome == Biome.FOREST.value and random3(seed, x, 0, z, 46) < 0.03:
         hive_y = y + height - int(thickness) - 1
         set_voxel(voxels, wx, wy, wz, x + 1, hive_y, z, Texture.BEEHIVE.value)
 
 
 @njit(cache=True)
 def add_leaves(
-    voxels: ndarray,
+    seed: int, voxels: ndarray,
     wx: int,
     wy: int,
     wz: int,
@@ -183,17 +183,17 @@ def add_leaves(
                     continue
                 # Some leaves are missing, but only on the outside
                 if distance > layer - 1.0 and (
-                    random3(x + dx, leaf_y, z + dz, 47) > density
+                    random3(seed, x + dx, leaf_y, z + dz, 47) > density
                 ):
                     continue
                 set_voxel(voxels, wx, wy, wz, x + dx, leaf_y, z + dz, leaves)
 
 
 @njit(cache=True)
-def add_plant(x: int, y: int, z: int, biome: int) -> int:
+def add_plant(seed: int, x: int, y: int, z: int, biome: int) -> int:
     """Returns the small plant growing at the given position, or 0."""
-    chance = random3(x, 0, z, 51)
-    kind = random3(x, 0, z, 52)
+    chance = random3(seed, x, 0, z, 51)
+    kind = random3(seed, x, 0, z, 52)
 
     if biome in (Biome.DESERT.value, Biome.CANYON.value):
         return Texture.DEAD_BUSH.value if chance < 0.004 else 0
@@ -214,8 +214,8 @@ def add_plant(x: int, y: int, z: int, biome: int) -> int:
         return Texture.TALL_GRASS.value if chance < 0.02 else 0
 
     # Forest and sakura: the flowers grow in groups
-    if noise2(x * 0.06, z * 0.06 + 40.5) > 0.35 and chance < 0.14:
-        if noise2(x * 0.02 + 80.5, z * 0.02) > 0:
+    if noise2(seed, x * 0.06, z * 0.06 + 40.5) > 0.35 and chance < 0.14:
+        if noise2(seed, x * 0.02 + 80.5, z * 0.02) > 0:
             return Texture.RED_FLOWER.value if kind < 0.5 else Texture.YELLOW_FLOWER.value
         return Texture.BLUE_FLOWER.value
     if chance < 0.003:

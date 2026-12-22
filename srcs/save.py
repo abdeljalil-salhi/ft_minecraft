@@ -2,7 +2,8 @@ from json import dumps, loads
 from os import makedirs, replace
 from sqlite3 import Connection, DatabaseError, Error, OperationalError, connect
 
-from settings import SAVES_DIRECTORY, SEED, WORLD_VERSION
+from settings import SAVES_DIRECTORY
+from srcs.worlds import WorldFile
 
 
 class Save:
@@ -11,14 +12,14 @@ class Save:
     each player had when leaving.
 
     Only the changes are saved: the rest of the world is always generated the same way
-    from the seed. Each seed has its own file (and each version of the generation).
+    from the seed. Each world has its own file (see srcs/worlds.py).
 
     A problem with the file must never stop the game: in the worst case, a warning is
     printed and the changes are not saved.
     """
 
-    def __init__(self) -> None:
-        self.path = f"{SAVES_DIRECTORY}/world_{SEED}_v{WORLD_VERSION}.db"
+    def __init__(self, world: WorldFile) -> None:
+        self.path = world.path
         self.database: Connection = None
         try:
             makedirs(SAVES_DIRECTORY, exist_ok=True)

@@ -24,13 +24,19 @@
 ./install.sh                # installs the libraries in venv/
 source venv/bin/activate
 
-python3 main.py                                  # alone
-python3 server.py                                # start a multiplayer server
-python3 main.py --join <address> --name <name>   # join it
+python3 main.py                                  # opens the menu
+python3 server.py --world <name> --seed <seed>   # starts a multiplayer server
+python3 main.py --join <address> --name <name>   # joins it without the menu
 ```
 
 The first launch is longer: the terrain generation is compiled, then kept in `.cache/`.
-All the players of a server need the same `SEED` in `settings.py`.
+
+The worlds are in `saves/`, one file for each. In the menu, the seed can be a number, a
+word, or nothing for a random one. A server uses the same folder: `--world` opens a world
+created in the menu, or creates it.
+
+The settings of the menu are saved in `options.json`. Their default values, and all the
+others, are in `settings.py`. The time stops during the pause, except in multiplayer.
 
 The server also shows a live map of the world on http://localhost:8080 (`--map-port` to
 change it, 0 to disable it).
@@ -55,5 +61,6 @@ change it, 0 to disable it).
 | Right click | Switch between digging and placing, or light the TNT |
 | Wheel, 1 to 0 | Choose a voxel |
 | C | Inventory and crafting |
+| Esc | Pause, settings |
 | Tab / F3 | Players / statistics |
 | P / O / T / H | Shadows / SSAO / textures / shading |

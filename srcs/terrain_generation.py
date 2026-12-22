@@ -33,7 +33,7 @@ def get_index(x: int, y: int, z: int) -> int:
 
 # nogil: lets the other threads run during this function (it's called by the workers)
 @njit(nogil=True, cache=True)
-def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
+def generate_terrain(seed: int, voxels: ndarray, wx: int, wy: int, wz: int) -> None:
     """
     Fills the voxels of a chunk.
 
@@ -42,7 +42,7 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
         wx, wy, wz (int): World position of the first voxel of the chunk
     """
     if wx >= NETHER_X // 2:
-        generate_nether(voxels, wx, wy, wz)
+        generate_nether(seed, voxels, wx, wy, wz)
         return
 
     # The trees of the neighboring chunks can have leaves in this one, so the ground is
@@ -53,33 +53,33 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
     for x in range(size):
         for z in range(size):
             heights[x, z], biomes[x, z] = get_column(
-                wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
+                seed, wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
             )
 
     for x in range(CHUNK_SIZE):
         for z in range(CHUNK_SIZE):
             height = heights[x + TREE_MARGIN, z + TREE_MARGIN]
             biome = biomes[x + TREE_MARGIN, z + TREE_MARGIN]
-            fill_column(voxels, x, z, wx, wy, wz, height, biome)
+            fill_column(seed, voxels, x, z, wx, wy, wz, height, biome)
 
-    add_ores(voxels, wx, wy, wz)
+    add_ores(seed, voxels, wx, wy, wz)
 
     # Before the plants, that only grow where there is space
-    villages = find_villages(wx, wz, TREE_MARGIN)
+    villages = find_villages(seed, wx, wz, TREE_MARGIN)
     for i in range(len(villages)):
         village_x, village_z, village_biome = villages[i]
-        add_village(voxels, wx, wy, wz, village_x, village_z, village_biome)
+        add_village(seed, voxels, wx, wy, wz, village_x, village_z, village_biome)
 
     for x in range(size):
         for z in range(size):
             height = heights[x, z]
             # Nothing grows in the water, or above the entrance of a cave
             tx, tz = wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
-            if height < SEA_LEVEL or is_cave(tx, height - 1, tz, height):
+            if height < SEA_LEVEL or is_cave(seed, tx, height - 1, tz, height):
                 continue
             if is_in_village(tx, tz, villages):
                 continue
-            add_tree(voxels, wx, wy, wz, tx, height, tz, biomes[x, z])
+            add_tree(seed, voxels, wx, wy, wz, tx, height, tz, biomes[x, z])
 
     for x in range(CHUNK_SIZE):
         for z in range(CHUNK_SIZE):
@@ -89,15 +89,18 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
                 continue
             if is_in_village(wx + x, wz + z, villages):
                 continue
-            if voxels[get_index(x, y, z)] or is_cave(wx + x, height - 1, wz + z, height):
+            if voxels[get_index(x, y, z)] or is_cave(
+                seed, wx + x, height - 1, wz + z, height
+            ):
                 continue
             voxels[get_index(x, y, z)] = add_plant(
-                wx + x, height, wz + z, biomes[x + TREE_MARGIN, z + TREE_MARGIN]
+                seed, wx + x, height, wz + z, biomes[x + TREE_MARGIN, z + TREE_MARGIN]
             )
 
 
 @njit(cache=True)
 def fill_column(
+    seed: int,
     voxels: ndarray,
     x: int,
     z: int,
@@ -113,14 +116,14 @@ def fill_column(
         world_y = wy + y
         if world_y >= height:
             voxels[get_index(x, y, z)] = Texture.WATER.value
-        elif not is_cave(wx + x, world_y, wz + z, height):
+        elif not is_cave(seed, wx + x, world_y, wz + z, height):
             voxels[get_index(x, y, z)] = get_ground(
-                wx + x, world_y, wz + z, height, biome
+                seed, wx + x, world_y, wz + z, height, biome
             )
 
 
 @njit(cache=True)
-def is_cave(x: int, y: int, z: int, height: int) -> bool:
+def is_cave(seed: int, x: int, y: int, z: int, height: int) -> bool:
     """
     Checks if there is a cave at the given position.
 
@@ -139,7 +142,7 @@ def is_cave(x: int, y: int, z: int, height: int) -> bool:
             return False
         size = 0.075
     elif depth < 12:
-        size = 0.075 if noise2(x * 0.018 + 640.5, z * 0.018) > 0.42 else 0.0
+        size = 0.075 if noise2(seed, x * 0.018 + 640.5, z * 0.018) > 0.42 else 0.0
         if size == 0.0 and depth >= 6:
             size = 0.035
         if size == 0.0:
@@ -147,23 +150,27 @@ def is_cave(x: int, y: int, z: int, height: int) -> bool:
     else:
         size = 0.075
 
-    if abs(noise3(x * 0.021, y * 0.03, z * 0.021)) < size:
-        if abs(noise3(x * 0.021 + 150.5, y * 0.03, z * 0.021 + 70.5)) < size:
+    if abs(noise3(seed, x * 0.021, y * 0.03, z * 0.021)) < size:
+        if abs(noise3(seed, x * 0.021 + 150.5, y * 0.03, z * 0.021 + 70.5)) < size:
             return True
 
     # Big rooms, only deep in the ground
-    return y < 28 and depth > 14 and noise3(x * 0.028, y * 0.05 + 300.5, z * 0.028) > 0.52
+    return (
+        y < 28
+        and depth > 14
+        and noise3(seed, x * 0.028, y * 0.05 + 300.5, z * 0.028) > 0.52
+    )
 
 
 @njit(cache=True)
-def get_ground(x: int, y: int, z: int, height: int, biome: int) -> int:
+def get_ground(seed: int, x: int, y: int, z: int, height: int, biome: int) -> int:
     """Chooses the solid voxel at the given position, from its depth and its biome."""
     depth = height - 1 - y
-    soil = 3 + hash3(x, 0, z) % 3  # Thickness of the layer above the stone
+    soil = 3 + hash3(seed, x, 0, z) % 3  # Thickness of the layer above the stone
 
     # The canyon has no soil: its colored layers go deep in the ground
     if biome == Biome.CANYON.value and depth < 45 and height > SEA_LEVEL + 2:
-        return get_canyon_layer(x, y, z, depth, height)
+        return get_canyon_layer(seed, x, y, z, depth, height)
 
     if depth >= soil:
         return Texture.STONE.value
@@ -174,7 +181,7 @@ def get_ground(x: int, y: int, z: int, height: int, biome: int) -> int:
             if height > SEA_LEVEL and depth == 0:
                 return Texture.SWAMP_GRASS.value
             return Texture.MUD.value
-        if height < SEA_LEVEL - 3 and noise2(x * 0.05, z * 0.05) > 0.2:
+        if height < SEA_LEVEL - 3 and noise2(seed, x * 0.05, z * 0.05) > 0.2:
             return Texture.GRAVEL.value
         if biome == Biome.CANYON.value:
             return Texture.RED_SAND.value
@@ -184,7 +191,7 @@ def get_ground(x: int, y: int, z: int, height: int, biome: int) -> int:
         return Texture.SAND.value
 
     if biome == Biome.MOUNTAIN.value:
-        return get_mountain_ground(x, y, z, depth)
+        return get_mountain_ground(seed, x, y, z, depth)
 
     if depth > 0:
         return Texture.MUD.value if biome == Biome.SWAMP.value else Texture.DIRT.value
@@ -196,30 +203,32 @@ def get_ground(x: int, y: int, z: int, height: int, biome: int) -> int:
 
 
 @njit(cache=True)
-def get_canyon_layer(x: int, y: int, z: int, depth: int, height: int) -> int:
+def get_canyon_layer(seed: int, x: int, y: int, z: int, depth: int, height: int) -> int:
     # The bottom of the canyon and the top of the plateau are covered by sand
     if depth < 2 and (height < SEA_LEVEL + 10 or height > SEA_LEVEL + 44):
         return Texture.RED_SAND.value
 
     # The color only depends on the height, with small waves to look natural
-    layer = (y + int(3 * noise2(x * 0.012, z * 0.012))) // 2
-    color = hash3(layer, 7, 0) % 8
+    layer = (y + int(3 * noise2(seed, x * 0.012, z * 0.012))) // 2
+    color = hash3(seed, layer, 7, 0) % 8
     if color < 4:
         return Texture.TERRACOTTA.value
     if color < 6:
         return Texture.RED_SAND.value
-    return Texture.LIGHT_TERRACOTTA.value if color == 6 else Texture.BROWN_TERRACOTTA.value
+    return (
+        Texture.LIGHT_TERRACOTTA.value if color == 6 else Texture.BROWN_TERRACOTTA.value
+    )
 
 
 @njit(cache=True)
-def get_mountain_ground(x: int, y: int, z: int, depth: int) -> int:
+def get_mountain_ground(seed: int, x: int, y: int, z: int, depth: int) -> int:
     # Moves the limits up and down, else they would be perfectly flat
-    limit = y + 7 * noise2(x * 0.04, z * 0.04) + 5 * random3(x, y, z, 21)
+    limit = y + 7 * noise2(seed, x * 0.04, z * 0.04) + 5 * random3(seed, x, y, z, 21)
     if limit > SNOW_HEIGHT:
         return Texture.SNOW.value
     if limit > SEA_LEVEL + 40:
         return Texture.STONE.value
-    if noise2(x * 0.03 + 60.5, z * 0.03) > 0.35:
+    if noise2(seed, x * 0.03 + 60.5, z * 0.03) > 0.35:
         return Texture.GRAVEL.value
     if depth > 0:
         return Texture.DIRT.value
@@ -227,7 +236,7 @@ def get_mountain_ground(x: int, y: int, z: int, depth: int) -> int:
 
 
 @njit(cache=True)
-def add_ores(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
+def add_ores(seed: int, voxels: ndarray, wx: int, wy: int, wz: int) -> None:
     """
     Adds veins of ore in the stone.
 
@@ -235,9 +244,15 @@ def add_ores(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
     each step, leaving some ore around its path. A vein can cross several chunks: each
     one follows the whole path, but only changes its own voxels.
     """
-    first_x, last_x = (wx - ORE_MARGIN) // ORE_CELL, (wx + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
-    first_y, last_y = (wy - ORE_MARGIN) // ORE_CELL, (wy + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
-    first_z, last_z = (wz - ORE_MARGIN) // ORE_CELL, (wz + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
+    first_x, last_x = (wx - ORE_MARGIN) // ORE_CELL, (
+        wx + CHUNK_SIZE + ORE_MARGIN
+    ) // ORE_CELL
+    first_y, last_y = (wy - ORE_MARGIN) // ORE_CELL, (
+        wy + CHUNK_SIZE + ORE_MARGIN
+    ) // ORE_CELL
+    first_z, last_z = (wz - ORE_MARGIN) // ORE_CELL, (
+        wz + CHUNK_SIZE + ORE_MARGIN
+    ) // ORE_CELL
 
     for cx in range(first_x, last_x + 1):
         for cy in range(max(first_y, 0), last_y + 1):
@@ -246,12 +261,15 @@ def add_ores(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
                     voxel_id, max_y, chance, steps = ORES[ore]
                     if cy * ORE_CELL >= max_y:
                         continue
-                    if random3(cx, cy, cz, 22 + ore) < chance:
-                        add_vein(voxels, wx, wy, wz, cx, cy, cz, ore, voxel_id, steps)
+                    if random3(seed, cx, cy, cz, 22 + ore) < chance:
+                        add_vein(
+                            seed, voxels, wx, wy, wz, cx, cy, cz, ore, voxel_id, steps
+                        )
 
 
 @njit(cache=True)
 def add_vein(
+    seed: int,
     voxels: ndarray,
     wx: int,
     wy: int,
@@ -263,7 +281,7 @@ def add_vein(
     voxel_id: int,
     steps: int,
 ) -> None:
-    start = hash3(cx * 4 + ore, cy, cz)
+    start = hash3(seed, cx * 4 + ore, cy, cz)
     start_x = cx * ORE_CELL + start % ORE_CELL
     start_y = cy * ORE_CELL + (start >> 8) % ORE_CELL
     start_z = cz * ORE_CELL + (start >> 16) % ORE_CELL
@@ -277,7 +295,7 @@ def add_vein(
                 voxels[index] = voxel_id
 
         # Take a random direction, coming back when it's too far from the start
-        direction = hash3(start & 0xFFFF, step, ore + cy) % 6
+        direction = hash3(seed, start & 0xFFFF, step, ore + cy) % 6
         side = 1 if direction & 1 else -1
         if direction < 2:
             x += side if abs(x + side - start_x) < ORE_MARGIN else -side

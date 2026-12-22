@@ -10,6 +10,9 @@ uniform vec2 position;
 // Size (scale) of the object
 uniform vec2 size;
 
+// Rotation around the center, in radians
+uniform float angle;
+
 // Input attributes:
 // 2D vertex position of the quad (typically from -0.5 to 0.5 or 0.0 to 1.0)
 layout(location = 0) in vec2 in_position;
@@ -22,7 +25,9 @@ out vec2 v_texture_coords;
 
 void main() {
     // Scale and translate the vertex position based on size and position
-    vec2 pos = position + in_position * size;
+    vec2 corner = (in_position - 0.5) * size;
+    corner = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * corner;
+    vec2 pos = position + size * 0.5 + corner;
 
     // Compute final vertex position in clip space
     gl_Position = projection * vec4(pos, 0.0, 1.0);

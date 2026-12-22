@@ -75,11 +75,6 @@ class ChunkMesh(BaseMesh):
         self.render_faces(visible, self.other_vao)
 
     def release(self) -> None:
-        """Frees the GPU memory."""
-        if self.vao is not None:
-            self.vao.release()
-            self.vbo.release()
-            self.vao = self.vbo = None
-        if self.other_vao is not None:
-            self.other_vao.release()
-            self.other_vao = None
+        """Forgets the mesh. Its GPU memory is freed at the next `context.gc()`."""
+        self.vao = self.vbo = self.other_vao = None
+        self.triangles = 0

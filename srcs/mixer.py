@@ -28,10 +28,11 @@ STEPS = {  # 5 different ones for each ground, to be less repetitive
 EFFECTS = (
     *(name for names in STEPS.values() for name in names),
     *("swim", "splash", "swing", "hurt", "death"),
-    *("zombie", "fuse", "explosion", "bow", "arrow", "portal"),
+    *("zombie", "fuse", "explosion", "bow", "arrow", "portal", "click"),
 )
 
 MUSIC_VOLUME = 0.45
+MENU_BIOME = Biome.FOREST  # Its music is also the one of the menu
 FADE_TIME = 5.0  # Seconds to go from a music to another
 BIOME_DELAY = 2.0  # Seconds in a biome before changing the music
 STEP_VOLUME = 0.2
@@ -81,8 +82,14 @@ class Mixer:
         if not self.is_enabled:
             return
         delta_time = min(self.game.delta_time * 0.001, 0.1)
-        position = self.game.player.position
-        biome = Biome(get_column(int(position.x // 1), int(position.z // 1))[1])
+        biome = MENU_BIOME
+        is_underwater = False
+        if self.game.is_playing:
+            position = self.game.player.position
+            x, z = int(position.x // 1), int(position.z // 1)
+            biome = Biome(get_column(self.game.network.seed, x, z)[1])
+            is_underwater = self.game.player.is_underwater
+        music_volume = MUSIC_VOLUME * self.game.options.music / 100
 
         # Don't change when only crossing a small part of a biome
         self.next_biome_time += delta_time
@@ -98,16 +105,16 @@ class Mixer:
         for biome, sound in list(self.music.items()):
             target = 0.0
             if biome == self.biome:
-                target = 0.4 if self.game.player.is_underwater else 1.0
+                target = 0.4 if is_underwater else 1.0
             step = delta_time / FADE_TIME
             change = min(max(target - self.volumes[biome], -step), step)
             self.volumes[biome] += change
 
             channel = mixer.Channel(biome.value)
-            channel.set_volume(self.volumes[biome] * MUSIC_VOLUME)
+            channel.set_volume(self.volumes[biome] * music_volume)
             if self.volumes[biome] > 0 and not channel.get_busy():
                 channel.play(sound, loops=-1)
-                channel.set_volume(self.volumes[biome] * MUSIC_VOLUME)
+                channel.set_volume(self.volumes[biome] * music_volume)
             elif self.volumes[biome] <= 0 and channel.get_busy():
                 channel.stop()
 
@@ -150,6 +157,8 @@ class Mixer:
             left = volume * min(1 - 0.7 * side, 1.0)
             right = volume * min(1 + 0.7 * side, 1.0)
 
+        left *= self.game.options.effects / 100
+        right *= self.game.options.effects / 100
         channel = mixer.find_channel()
         if channel:  # None if too many sounds are already playing
             channel.play(self.effects[name])

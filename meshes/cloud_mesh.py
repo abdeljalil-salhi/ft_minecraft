@@ -61,14 +61,16 @@ class CloudMesh(BaseMesh):
         cloud_data = zeros(CLOUD_AREA**2, dtype="uint8")
 
         # Fill this array using noise to simulate cloud coverage
-        self.generate_clouds(cloud_data, *self.origin)
+        self.generate_clouds(self.game.network.seed, cloud_data, *self.origin)
 
         # Convert cloud data into vertex data (mesh)
         return self.build_mesh(cloud_data)
 
     @staticmethod
     @njit(cache=True)
-    def generate_clouds(cloud_data: ndarray, origin_x: int, origin_z: int) -> None:
+    def generate_clouds(
+        seed: int, cloud_data: ndarray, origin_x: int, origin_z: int
+    ) -> None:
         """
         @staticmethod @njit(cache=True)
 
@@ -76,13 +78,14 @@ class CloudMesh(BaseMesh):
         using 2D noise to determine cloud coverage.
 
         Args:
+            seed (int): Seed of the world.
             cloud_data (ndarray): An array to fill with cloud presence (1 for cloud, 0 for no cloud).
             origin_x, origin_z (int): Cell of the first corner of the square.
         """
         for x in range(CLOUD_AREA):
             for z in range(CLOUD_AREA):
                 # Skip this spot if noise is below a certain threshold (less likely to have clouds)
-                if noise2(0.13 * (origin_x + x), 0.13 * (origin_z + z)) < 0.2:
+                if noise2(seed, 0.13 * (origin_x + x), 0.13 * (origin_z + z)) < 0.2:
                     continue
                 cloud_data[x + CLOUD_AREA * z] = 1  # Mark this block for cloud
 

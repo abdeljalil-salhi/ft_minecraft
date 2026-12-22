@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING
-from math import floor
+from math import floor, radians, tan
 from random import Random
 
 from glm import dot, dvec3, inverse, lookAt, mat3, normalize, ortho, vec3
@@ -22,6 +22,7 @@ from settings import (
     CHUNK_SIZE,
     ENTITY_SHADOW_DISTANCE,
     ENTITY_SHADOW_SIZE,
+    FOV_DEGREES,
     SHADOW_DISTANCES,
     SHADOW_MAP_SIZE,
     SSAO_RADIUS,
@@ -161,8 +162,7 @@ class Renderer:
         self.game = game
         self.context = game.context
         self.shader = game.shader
-        self.shadows_enabled = True
-        self.ssao_enabled = True
+        self.options = game.options
 
         self.shadow_maps = [
             ShadowMap(game, distance, unit, period)
@@ -197,6 +197,9 @@ class Renderer:
 
         game.textures.entities.use(location=ENTITY_UNIT)
         self.set_uniforms_on_init(size)
+        self.hand_projection = self.game.player.get_projection(
+            tan(radians(FOV_DEGREES) / 2)
+        )
 
     def create_texture(self, size: tuple, components: int, unit: int):
         texture = self.context.texture(size, components)
@@ -209,7 +212,6 @@ class Renderer:
         return self.context.vertex_array(shader, [(corners, "2f", "in_position")])
 
     def set_uniforms_on_init(self, size: tuple) -> None:
-        projection = self.game.player.matrix_projection
         chunk = self.shader.chunk
         chunk["sun_direction"].write(SUN_DIRECTION)
         for i, shadow_map in enumerate(self.shadow_maps):
@@ -226,7 +228,6 @@ class Renderer:
             shader["shadow_map"] = SHADOW_UNITS[0]
             shader["shadow_matrix"].write(self.shadow_maps[0].matrix)
             shader["shadow_distance"] = SHADOW_DISTANCES[0]
-            shader["matrix_projection"].write(projection)
             shader["sun_direction"].write(SUN_DIRECTION)
             shader["unit_texture"] = ENTITY_UNIT
 
@@ -234,13 +235,10 @@ class Renderer:
 
         self.shader.sky["horizon_color"].write(SKYBOX_COLOR)
         self.shader.sky["sun_direction"].write(SUN_DIRECTION)
-        self.shader.sky["inverse_projection"].write(inverse(projection))
 
         ssao = self.shader.ssao
         ssao["unit_normal"] = NORMAL_UNIT
         ssao["unit_depth"] = DEPTH_UNIT
-        ssao["matrix_projection"].write(projection)
-        ssao["inverse_projection"].write(inverse(projection))
         ssao["radius"] = SSAO_RADIUS
         ssao["samples"].write(self.create_ssao_samples())
 
@@ -261,7 +259,7 @@ class Renderer:
     def update_uniforms(self) -> None:
         player = self.game.player
         chunk = self.shader.chunk
-        chunk["shadows_enabled"] = self.shadows_enabled
+        chunk["shadows_enabled"] = self.options.shadows
         for i, shadow_map in enumerate(self.shadow_maps):
             # The positions are relative to the camera, but the map to its own center
             offset = vec3(player.eye - shadow_map.center)
@@ -269,8 +267,8 @@ class Renderer:
             if i == 0:
                 self.shader.entity["shadow_offset"].write(offset)
                 self.shader.model["shadow_offset"].write(offset)
-        self.shader.entity["shadows_enabled"] = self.shadows_enabled
-        self.shader.model["shadows_enabled"] = self.shadows_enabled
+        self.shader.entity["shadows_enabled"] = self.options.shadows
+        self.shader.model["shadows_enabled"] = self.options.shadows
 
         rotation = mat3(player.matrix_view)
         self.shader.sky["inverse_view"].write(inverse(rotation))
@@ -280,9 +278,9 @@ class Renderer:
         is_underwater = self.game.player.is_underwater
 
         for shadow_map in self.shadow_maps:
-            if self.shadows_enabled or shadow_map.center is None:
+            if self.options.shadows or shadow_map.center is None:
                 shadow_map.update()
-        if self.shadows_enabled:
+        if self.options.shadows:
             self.entity_shadow_map.update()
         self.update_uniforms()
 
@@ -294,7 +292,7 @@ class Renderer:
         scene.world.render()
         scene.entities.render()
 
-        if self.ssao_enabled:
+        if self.options.ssao:
             self.render_ssao()
 
         self.scene_framebuffer.use()
@@ -329,7 +327,14 @@ class Renderer:
         framebuffer.color_mask = (True,) * 4
         framebuffer.use()  # Applies the mask
         self.shader.model["light_distance"] = 0.0
+        # With a wide field of view, the arm would be stretched: it keeps its own one
+        player = self.game.player
+        shaders = (self.shader.entity, self.shader.model)
+        for shader in shaders:
+            shader["matrix_projection"].write(self.hand_projection)
         scene.hand.render()
+        for shader in shaders:
+            shader["matrix_projection"].write(player.matrix_projection)
 
     def render_ssao(self) -> None:
         self.context.disable(DEPTH_TEST)

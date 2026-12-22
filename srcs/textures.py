@@ -112,8 +112,6 @@ class Textures:
         if text == self.text:
             return
         self.text = text
-        if self.text_texture:
-            self.text_texture.release()  # Release old texture to avoid memory leak
         self.text_texture = self.create_text(text)
 
     def get_text(self, text: str, size: int = 24) -> Texture:

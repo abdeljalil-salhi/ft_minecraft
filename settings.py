@@ -1,6 +1,9 @@
-from glm import radians, vec2, vec3
-from math import atan, tan, sqrt
+from glm import radians, vec2
+from math import sqrt
 
+
+# Some of these values can be changed in the menu: they are then saved in options.json,
+# and the ones of this file are only used the first time
 
 # GAME SETTINGS
 WINDOW_TITLE = "ft_minecraft"
@@ -12,9 +15,7 @@ GO_THROUGH = False
 
 # CAMERA SETTINGS
 ASPECT_RATIO = WINDOW_RESOLUTION.x / WINDOW_RESOLUTION.y
-FOV_DEGREES = 50.0
-VERTICAL_FOV = radians(FOV_DEGREES)
-HORIZONTAL_FOV = 2.0 * atan(tan(VERTICAL_FOV * 0.5) * ASPECT_RATIO)
+FOV_DEGREES = 50.0  # Vertical
 NEAR = 0.1
 FAR = 2000.0
 PITCH_LIMIT = radians(89.0)
@@ -22,7 +23,7 @@ MAX_RAY_DISTANCE = 6.0
 
 
 # WORLD SETTINGS
-SEED = 16
+SEED = 16  # Of the default world of server.py. The menu creates worlds with any seed
 SAVES_DIRECTORY = "saves"
 # To increase when the generation changes: the voxels saved in the previous world would
 # be at the wrong place in the new one
@@ -43,7 +44,7 @@ SEA_LEVEL = 40  # The voxels under this height are filled with water
 # STREAMING SETTINGS
 RENDER_DISTANCE = 10  # In chunks: how far chunks are visible around the player
 # If the game is slow, use 6 (288 voxels)
-UNLOAD_DISTANCE = RENDER_DISTANCE + 3  # Further than that, chunks are forgotten
+UNLOAD_MARGIN = 3  # Further than RENDER_DISTANCE + this, chunks are forgotten
 WORKER_THREADS = 2
 MAX_JOBS = 16  # Jobs given to the workers at once (more = less reactive to movement)
 MAX_UPLOADS = 8  # Meshes sent to the GPU per frame (more = faster loading, less smooth)
@@ -85,7 +86,6 @@ SWIM_UP_SPEED = 3.0
 SINK_SPEED = 1.0
 
 MAX_MOVE_STEP = 0.4  # Longer moves are split, to never go through a voxel
-PLAYER_POSITION = vec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
 
 MOUSE_SENSITIVITY = 0.002
 EYE_HEIGHT = 1.6

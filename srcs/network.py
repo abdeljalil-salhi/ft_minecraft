@@ -1,33 +1,36 @@
 import socket
 import sys
-from subprocess import DEVNULL, PIPE, Popen
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 from time import monotonic
 
-from settings import CONNECTION_TIMEOUT, SEED, WORLD_VERSION
+from settings import CONNECTION_TIMEOUT, WORLD_VERSION
+from srcs.biomes import find_spawn
 from srcs.protocol import UPDATES_PER_SECOND, decode, encode
+from srcs.worlds import WorldFile
 
 
 class ConnectionFailed(Exception):
     """With a message for the player."""
 
 
-def start_local_server() -> int:
+def start_local_server(world: WorldFile) -> tuple[Popen, int]:
     """
     Starts a private server on this computer, to play alone. It stops by itself when the
     player leaves.
 
     Returns:
-        int: The port to connect to.
+        tuple: The process of the server, and the port to connect to.
     """
     # Port 0: the system chooses a free one, and the server prints it
     command = [sys.executable, "server.py", "--local", "--port", "0"]
+    command += ["--world", world.file_name]
     # In its own session: Ctrl+C only stops the game, then the server saves and stops
     process = Popen(
         command, stdin=DEVNULL, stdout=PIPE, text=True, start_new_session=True
     )
     for line in process.stdout:
         if line.startswith("Server listening on port "):
-            return int(line.split()[-1])
+            return process, int(line.split()[-1])
         print(line, end="")  # A warning about the save, for example
     raise ConnectionFailed("The local server could not start.")
 
@@ -38,7 +41,8 @@ class Network:
     what has arrived, and `flush` sends what is waiting.
     """
 
-    def __init__(self, host: str, port: int, name: str) -> None:
+    def __init__(self, host: str, port: int, name: str, process: Popen = None) -> None:
+        self.process = process  # The server, if it's only for us
         self.received = b""  # Beginning of a message that is not complete yet
         self.waiting = b""  # Not sent yet
         self.is_connected = True
@@ -52,18 +56,19 @@ class Network:
                     {
                         "type": "hello",
                         "name": name,
-                        "seed": SEED,
                         "version": WORLD_VERSION,
                     }
                 )
             )
             welcome = self.wait_for_welcome()
         except (OSError, ValueError) as error:
-            raise ConnectionFailed(f"Can't join {host}:{port}: {error}") from error
+            reason = getattr(error, "strerror", None) or error
+            raise ConnectionFailed(f"Can't join {host}:{port}: {reason}") from error
 
         if welcome["type"] == "refused":
             raise ConnectionFailed(str(welcome.get("reason")))
         self.id: int = welcome["id"]
+        self.seed: int = welcome["seed"]
         # What we had the last time: position, inventory... Empty for a new player
         self.saved_player: dict = welcome["player"]
 
@@ -72,6 +77,7 @@ class Network:
         for x, y, z, index, voxel_id in welcome["edits"]:
             self.edits.setdefault((x, y, z), {})[index] = voxel_id
         self.socket.setblocking(False)
+        self.spawn = find_spawn(self.seed)
 
     def wait_for_welcome(self) -> dict:
         parts = []
@@ -130,3 +136,9 @@ class Network:
     def close(self) -> None:
         self.flush()
         self.socket.close()
+        if self.process:
+            # It saves the world: wait, in case it's loaded again immediately
+            try:
+                self.process.wait(timeout=5)
+            except TimeoutExpired:
+                pass

@@ -187,7 +187,7 @@ class WebMap:
         column = zeros(CHUNK_SIZE * CHUNK_AREA * WORLD_HEIGHT, dtype=uint8)
         size = CHUNK_SIZE * CHUNK_AREA
         for y in range(WORLD_HEIGHT):
-            voxels = build_voxels((x, y, z))
+            voxels = build_voxels((x, y, z), self.server.world.seed)
             if edits[y]:
                 voxels[array(list(edits[y]))] = array(list(edits[y].values()))
             column[y * size : (y + 1) * size] = voxels

@@ -193,3 +193,4 @@ make_music("nether", [(-24, -17, -12, -9), (-23, -17, -11, -8), (-26, -19, -14, 
 t = times(1.4)
 wobble = 1 + 0.03 * np.sin(2 * np.pi * 7 * t)
 save("portal", np.sin(2 * np.pi * np.cumsum(180 * 2 ** t * wobble) / RATE) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)
+save("click", slide(0.06, 900, 520) * fade_out(0.06, 70), 0.5)

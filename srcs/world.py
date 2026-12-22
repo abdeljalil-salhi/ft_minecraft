@@ -1,4 +1,4 @@
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING
 from glm import dvec3
 from math import floor
@@ -13,8 +13,7 @@ from settings import (
     MAX_JOBS,
     MAX_UPLOADS,
     PADDED_SIZE,
-    RENDER_DISTANCE,
-    UNLOAD_DISTANCE,
+    UNLOAD_MARGIN,
     WORKER_THREADS,
     WORLD_HEIGHT,
 )
@@ -36,6 +35,9 @@ NEIGHBOR_SLICES = {
     1: slice(0, 1),
 }
 SIDES = (-1, 0, 1)
+
+# Progress of the chunks (see `World.get_state`)
+MISSING, GENERATING, GENERATED, MESHING, READY = range(5)
 
 
 class World:
@@ -74,21 +76,32 @@ class World:
         self.triangles = 0  # Drawn in the last frame
 
         self.voxel_handler = VoxelHandler(self)
-        self.load_spawn()
+        self.set_render_distance(game.options.render_distance)
 
-    def load_spawn(self) -> None:
-        """Waits for the chunks right around the player, before showing the game."""
+    def set_render_distance(self, distance: int) -> None:
+        """In chunks: how far they are visible around the player."""
+        self.render_distance = distance
+        self.center = None  # What to load must be computed again
         self.update_center()
-        spawn = [
-            (x, y, z)
-            for x, y, z in self.positions_to_load
-            if abs(x - self.center[0]) <= 2 and abs(z - self.center[1]) <= 2
-        ]
-        while any(p not in self.chunks or self.chunks[p].needs_mesh for p in spawn):
-            # Wait for a job to finish: looping at full speed would slow down the workers
-            jobs = [*self.voxel_jobs.values(), *(job for job, _ in self.mesh_jobs.values())]
-            wait(jobs, return_when=FIRST_COMPLETED)
-            self.stream()
+
+    def get_state(self, x: int, z: int) -> int:
+        """
+        Returns the progress of a column of chunks, for the loading screen: the one of its
+        least advanced chunk. See the steps above.
+        """
+        state = READY
+        for y in range(WORLD_HEIGHT):
+            position = (x, y, z)
+            chunk = self.chunks.get(position)
+            if chunk is None:
+                return MISSING
+            if chunk.voxels is None:
+                state = min(state, GENERATING)
+            elif chunk.needs_mesh:
+                state = min(state, GENERATED)
+            elif position in self.mesh_jobs:
+                state = min(state, MESHING)
+        return state
 
     def update(self) -> None:
         self.stream()
@@ -112,12 +125,13 @@ class World:
             return
         self.center = center
 
+        unload_distance = self.render_distance + UNLOAD_MARGIN
         for position in list(self.chunks):
-            if self.distance(position) > UNLOAD_DISTANCE**2:
+            if self.distance(position) > unload_distance**2:
                 self.unload_chunk(position)
 
         # A bit more than visible: a chunk needs all its neighbors to be meshed
-        radius = RENDER_DISTANCE + 2
+        radius = self.render_distance + 2
         self.positions_to_load = [
             (center[0] + x, y, center[1] + z)
             for x in range(-radius, radius + 1)
@@ -133,7 +147,7 @@ class World:
         self.positions_to_mesh = [
             position
             for position, chunk in self.chunks.items()
-            if chunk.needs_mesh and self.distance(position) <= RENDER_DISTANCE**2
+            if chunk.needs_mesh and self.distance(position) <= self.render_distance**2
         ]
         self.positions_to_mesh.sort(key=self.distance)
 
@@ -145,7 +159,9 @@ class World:
         ):
             position = self.positions_to_load.pop()
             self.chunks[position] = Chunk(self, position)
-            self.voxel_jobs[position] = self.workers.submit(build_voxels, position)
+            self.voxel_jobs[position] = self.workers.submit(
+                build_voxels, position, self.game.network.seed
+            )
 
     def unload_chunk(self, position: tuple) -> None:
         self.chunks.pop(position).release()
@@ -184,7 +200,7 @@ class World:
             chunk.cubes = int(count_nonzero(chunk.voxels))
             chunk.is_empty = chunk.cubes == 0
 
-            if self.distance(position) <= RENDER_DISTANCE**2:
+            if self.distance(position) <= self.render_distance**2:
                 self.positions_to_mesh.append(position)
 
         uploads = 0

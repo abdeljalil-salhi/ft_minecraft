@@ -87,7 +87,7 @@ class Hand:
 
         if self.draw_time is not None:
             self.draw_time += delta_time
-            if not self.has_bow() or self.game.inventory_screen.is_open:
+            if not self.has_bow() or self.game.has_cursor:
                 self.cancel_shot()
 
         yaw, pitch = self.previous_view

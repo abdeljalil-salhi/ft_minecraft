@@ -45,7 +45,6 @@ class HUD:
         self.width, self.height = game.get_window_resolution()
         self.hud_item_mesh = HUDItemMesh(game)
 
-        self.show_stats = True
         self.next_stats_update = 0.0  # In seconds
         self.show_players = False
         self.players_text = None  # The names displayed in `players_image`
@@ -141,7 +140,6 @@ class HUD:
             0, 0, ICON_SIZE, ICON_SIZE, voxel_id, self.hud_item_mesh
         )
         previous.use()
-        framebuffer.release()
         return texture
 
     # ---------------------------------------------------------------- Tools
@@ -204,7 +202,7 @@ class HUD:
         self.render_messages()
         if self.show_players:
             self.render_players()
-        if self.show_stats:
+        if self.game.options.show_stats:
             self.render_stats()
         if self.game.time < self.death_end:
             self.render_death()
@@ -362,8 +360,6 @@ class HUD:
         text = "\n".join([f"Players: {len(players)}", "", *lines])
         if text != self.players_text:
             self.players_text = text
-            if self.players_image:
-                self.players_image.release()
             self.players_image = self.game.textures.create_text(text)
 
         img = self.players_image
@@ -377,9 +373,8 @@ class HUD:
     def debug(self) -> str:
         """Returns a string with the statistics and the current settings."""
         world = self.game.scene.world
-        renderer = self.game.scene.renderer
         x, y, z = (floor(axis) for axis in self.player.position)
-        biome = Biome(get_column(x, z)[1]).name.capitalize()
+        biome = Biome(get_column(self.game.network.seed, x, z)[1]).name.capitalize()
 
         def on_off(value: bool) -> str:
             return "on" if value else "off"
@@ -393,8 +388,8 @@ class HUD:
             f"Biome: {biome}\n"
             f"\n"
             f"[F] Flying: {on_off(self.player.is_flying)}\n"
-            f"[P] Shadows: {on_off(renderer.shadows_enabled)}\n"
-            f"[O] SSAO: {on_off(renderer.ssao_enabled)}\n"
+            f"[P] Shadows: {on_off(self.game.options.shadows)}\n"
+            f"[O] SSAO: {on_off(self.game.options.ssao)}\n"
             f"[T] Textures: {on_off(self.game.textures_enabled)}\n"
             f"[H] Shading: {self.game.shading_mode}\n"
             f"[Tab] Players: {len(self.game.scene.entities.players)}\n"

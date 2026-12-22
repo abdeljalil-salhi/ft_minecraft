@@ -11,7 +11,8 @@ if TYPE_CHECKING:
 
 
 class Frustum:
-    def __init__(self, camera: "Camera") -> None:
+    def update(self, camera: "Camera") -> None:
+        """Must be called when the field of view changes."""
         self.camera = camera
 
         # Precompute factors used for horizontal and vertical plane checks
