@@ -1,21 +1,18 @@
 """
-Adds the block textures that are drawn by code to assets/textures.png.
+Draws the textures of the blocks: assets/textures.png
 
 Run it from the root of the project: python3 tools/make_textures.py
 Each row of the image is a block, with 3 squares: bottom, sides, top.
-The first 15 rows were drawn by hand and are never modified.
 """
 
-from math import sin
+from math import hypot, sin
 from random import Random
 from pygame import Rect, Surface, SRCALPHA, image, transform
 
 PATH = "assets/textures.png"
-HAND_DRAWN = 15
 PIXELS = 16  # Size of a texture, in "big" pixels
+SIZE = 128  # Size of a texture in the image
 
-atlas = image.load(PATH)
-SIZE = atlas.get_width() // 3
 rng = Random(42)  # Always the same textures
 
 
@@ -29,38 +26,152 @@ def noisy(color: tuple, strength: int = 14) -> Surface:
     return surface
 
 
-def existing(row: int, column: int) -> Surface:
-    """One of the hand drawn textures, in its original resolution."""
-    square = atlas.subsurface(Rect(column * SIZE, row * SIZE, SIZE, SIZE))
-    return transform.scale(square, (PIXELS, PIXELS))
+def draw_border(surface: Surface, color: tuple) -> None:
+    for i in range(PIXELS):
+        for position in ((i, 0), (i, PIXELS - 1), (0, i), (PIXELS - 1, i)):
+            surface.set_at(position, color)
 
 
-def recolor_green(surface: Surface, color: tuple) -> Surface:
-    """Replaces the green pixels by another color, keeping their brightness."""
+def shade(color: tuple, change: int) -> list:
+    return [min(max(c + change, 0), 255) for c in color[:3]]
+
+
+def sand() -> list[Surface]:
+    """Some waves, as made by the wind."""
+    surface = noisy((220, 203, 154), 7)
     for x in range(PIXELS):
-        for y in range(PIXELS):
-            r, g, b, a = surface.get_at((x, y))
-            if g > r and g > b:
-                surface.set_at((x, y), [min(int(c * g / 170), 255) for c in color] + [a])
+        for y in (3, 8, 13):
+            # A whole number of periods: it continues on the next voxel
+            wave = (y + round(1.4 * sin(x * 3.1416 / 8 + y))) % PIXELS
+            surface.set_at((x, wave), shade((204, 184, 132), rng.randint(-6, 6)))
+    return [surface] * 3
+
+
+def dirt() -> Surface:
+    surface = noisy((122, 84, 56), 11)
+    for _ in range(7):  # Some small stones
+        x, y = rng.randrange(PIXELS), rng.randrange(PIXELS)
+        surface.set_at((x, y), (150, 128, 108))
+        surface.set_at(((x + 1) % PIXELS, y), (134, 110, 90))
+        surface.set_at((x, (y + 1) % PIXELS), (88, 58, 38))
     return surface
 
 
 def grass(color: tuple) -> list[Surface]:
-    return [existing(2, 0)] + [recolor_green(existing(2, i), color) for i in (1, 2)]
+    top = noisy(color, 12)
+    for _ in range(26):  # Blades: light at the top, dark at the bottom
+        x, y = rng.randrange(PIXELS), rng.randrange(PIXELS)
+        top.set_at((x, y), shade(color, 26))
+        top.set_at((x, (y + 1) % PIXELS), shade(color, -22))
+    side = dirt()
+    for x in range(PIXELS):
+        height = rng.randint(3, 6)
+        for y in range(height):
+            change = -30 if y == height - 1 else rng.randint(-12, 12)
+            side.set_at((x, y), shade(color, change))
+    return [dirt(), side, top]
 
 
-def wood(bark: tuple, marks: tuple) -> list[Surface]:
-    """Vertical lines on the sides, and the rings of the hand drawn wood, darker."""
+def stone() -> Surface:
+    surface = noisy((126, 128, 134), 6)
+    for _ in range(5):  # Cracks, with some light under them
+        x, y = rng.randrange(PIXELS), rng.randrange(PIXELS)
+        for _ in range(rng.randint(3, 6)):
+            surface.set_at((x, y), (98, 100, 107))
+            surface.set_at((x, (y + 1) % PIXELS), (146, 148, 154))
+            x = (x + 1) % PIXELS
+            y = (y + rng.choice((-1, 0, 0, 1))) % PIXELS
+    return surface
+
+
+def leaves(color: tuple) -> list[Surface]:
+    """Many small leaves, the last ones being lighter because they are above."""
+    surface = noisy(shade(color, -46), 8)
+    count = 46
+    for i in range(count):
+        x, y = rng.randrange(PIXELS), rng.randrange(PIXELS)
+        change = -34 + 56 * i // count
+        for dx, dy, light in ((0, 0, 12), (1, 0, 0), (0, 1, 0), (1, 1, -14)):
+            position = (x + dx) % PIXELS, (y + dy) % PIXELS
+            surface.set_at(position, shade(color, change + light))
+    return [surface] * 3
+
+
+def wood(bark: tuple, marks: tuple, inside: tuple = (186, 146, 94)) -> list[Surface]:
+    """Vertical lines on the sides, and round rings where it's cut."""
     side = noisy(bark, 8)
     for _ in range(14):
         x, y = rng.randrange(PIXELS), rng.randrange(PIXELS)
         for i in range(rng.randint(2, 5)):
             side.set_at((x, (y + i) % PIXELS), marks)
-    rings = existing(7, 0)
-    for i in range(PIXELS):
-        for position in ((i, 0), (i, PIXELS - 1), (0, i), (PIXELS - 1, i)):
-            rings.set_at(position, bark)
+    rings = Surface((PIXELS, PIXELS), SRCALPHA)
+    for x in range(PIXELS):
+        for y in range(PIXELS):
+            distance = hypot(x - 7.5, y - 7.5)
+            change = -30 if int(distance) % 2 else 6
+            rings.set_at((x, y), shade(inside, change + rng.randint(-5, 5)))
+    draw_border(rings, bark)
     return [rings, side, rings]
+
+
+def explosive() -> list[Surface]:
+    """A red box, with yellow and black stripes around it and a fuse on the top."""
+    red, yellow, black = (178, 46, 40), (240, 196, 52), (38, 34, 34)
+    side = noisy(red, 8)
+    draw_border(side, (120, 28, 26))
+    for x in range(PIXELS):
+        for y in range(5, 11):
+            color = yellow if (x + y) % 8 < 4 else black
+            side.set_at((x, y), black if y in (5, 10) else color)
+    top = noisy(red, 8)
+    draw_border(top, (120, 28, 26))
+    for x in range(PIXELS):
+        for y in range(PIXELS):
+            distance = hypot(x - 7.5, y - 7.5)
+            if distance < 4.2:
+                top.set_at((x, y), black if distance > 2.8 else (92, 84, 78))
+    for x, y in ((7, 8), (8, 7), (9, 6), (10, 6), (11, 5), (12, 4)):
+        top.set_at((x, y), (226, 214, 184))
+    top.set_at((12, 3), yellow)
+    bottom = noisy(red, 8)
+    draw_border(bottom, (120, 28, 26))
+    return [bottom, side, top]
+
+
+def planks(color: tuple) -> list[Surface]:
+    """4 boards, with the lines of the wood and a nail at each end."""
+    surface = Surface((PIXELS, PIXELS), SRCALPHA)
+    for board in range(4):
+        end = (board * 6 + 3) % PIXELS
+        tone = rng.randint(-10, 10)
+        for x in range(PIXELS):
+            for row in range(4):
+                change = tone + rng.randint(-4, 4) + (8 if row == 0 else 0)
+                if row == 2 and (x + board * 5) % 7 < 4:
+                    change -= 14
+                if row == 3 or x == end:
+                    change = -36
+                surface.set_at((x, board * 4 + row), shade(color, change))
+        for side in (-2, 2):
+            surface.set_at(((end + side) % PIXELS, board * 4 + 1), (92, 72, 54))
+    return [surface] * 3
+
+
+def honeycomb() -> Surface:
+    """Rows of cells, each one being moved by half a cell."""
+    surface = Surface((PIXELS, PIXELS), SRCALPHA)
+    for x in range(PIXELS):
+        for y in range(PIXELS):
+            row = y // 4
+            cell = (x + (2 if row % 2 else 0)) % 4
+            if y % 4 == 3 or cell == 3:
+                color = (198, 128, 36)  # Wax
+            else:
+                full = (row * 7 + (x + (2 if row % 2 else 0)) // 4 % 4 * 3) % 5 < 2
+                color = (250, 206, 84) if full else (232, 164, 46)
+                color = shade(color, 16 if (cell, y % 4) == (0, 0) else 0)
+            surface.set_at((x, y), shade(color, rng.randint(-5, 5)))
+    return surface
 
 
 def cactus() -> list[Surface]:
@@ -71,14 +182,12 @@ def cactus() -> list[Surface]:
             if y % 4 == x % 3:
                 side.set_at((x + 1, y), (225, 225, 190))
     top = noisy((96, 156, 74), 8)
-    for i in range(PIXELS):
-        for position in ((i, 0), (i, PIXELS - 1), (0, i), (PIXELS - 1, i)):
-            top.set_at(position, (48, 100, 40))
+    draw_border(top, (48, 100, 40))
     return [top, side, top]
 
 
 def ore(color: tuple) -> list[Surface]:
-    surface = existing(4, 1)
+    surface = stone()
     for _ in range(9):
         x, y = rng.randint(1, PIXELS - 4), rng.randint(1, PIXELS - 3)
         for dx, dy in ((0, 0), (1, 0), (2, 0), (1, 1), (0, 1)):
@@ -145,7 +254,7 @@ def farmland() -> list[Surface]:
     for x in range(0, PIXELS, 4):
         for y in range(PIXELS):
             top.set_at((x, y), (62, 40, 24))
-    return [existing(3, 0), existing(3, 1), top]
+    return [dirt(), dirt(), top]
 
 
 def hay() -> list[Surface]:
@@ -192,15 +301,32 @@ def portal() -> list[Surface]:
 STEM = {"s": (62, 120, 40), "l": (80, 150, 52)}
 FLOWER = ".pp. pccp pccp .pp. .s.. .sl. ls.. .s.. .s.."
 
+GOLD, DIAMOND = (246, 204, 74), (112, 232, 232)
+
 BLOCKS = [
+    [Surface((PIXELS, PIXELS), SRCALPHA)] * 3,  # Air
+    sand(),
+    grass((98, 164, 62)),
+    [dirt()] * 3,
+    [stone()] * 3,
+    [noisy((240, 245, 252), 5)] * 3,  # Snow
+    leaves((240, 164, 196)),  # Sakura leaves
+    wood((104, 78, 50), (74, 54, 34)),
+    explosive(),  # TNT
+    planks((186, 142, 88)),
+    ore(DIAMOND),  # Diamond ore
+    leaves((92, 158, 58)),
+    [planks((186, 142, 88))[0], honeycomb(), honeycomb()],  # Beehive
+    leaves((150, 124, 56)),  # Oak leaves
+    metal_block(GOLD),  # Gold block
     [noisy((190, 98, 42))] * 3,  # Red sand
     [noisy((158, 84, 56), 7)] * 3,  # Terracotta
     [noisy((206, 164, 128), 7)] * 3,  # Light terracotta
     [noisy((104, 62, 46), 7)] * 3,  # Brown terracotta
     [noisy((72, 60, 48), 9)] * 3,  # Mud
-    grass((92, 112, 58)),  # Swamp grass
+    grass((94, 116, 60)),  # Swamp grass
     grass((196, 178, 84)),  # Dry grass
-    grass((255, 255, 255)),  # Snowy grass
+    grass((236, 242, 250)),  # Snowy grass
     cactus(),
     [noisy((132, 126, 122), 24)] * 3,  # Gravel
     ore((48, 48, 50)),  # Coal ore
@@ -208,13 +334,13 @@ BLOCKS = [
     ore((244, 206, 62)),  # Gold ore
     wood((70, 50, 32), (46, 32, 20)),  # Dark wood
     wood((214, 212, 204), (52, 50, 48)),  # Birch wood
-    [noisy((38, 78, 44), 20)] * 3,  # Dark leaves
-    [noisy((122, 160, 62), 24)] * 3,  # Birch leaves
+    leaves((58, 104, 62)),  # Dark leaves
+    leaves((140, 178, 78)),  # Birch leaves
     cobblestone(),
     bricks((128, 128, 130), (88, 88, 92), 8),  # Stone bricks
     bricks((156, 78, 60), (190, 180, 168), 4),  # Bricks
     farmland(),
-    [existing(3, 0), noisy((150, 128, 88), 10), noisy((168, 144, 98), 12)],  # Path
+    [dirt(), noisy((150, 128, 88), 10), noisy((168, 144, 98), 12)],  # Path
     hay(),
     metal_block((214, 216, 222)),  # Iron block
     metal_block((104, 226, 220)),  # Diamond block
@@ -251,10 +377,9 @@ BLOCKS = [
     portal(),
 ]
 
-result = Surface((SIZE * 3, SIZE * (HAND_DRAWN + len(BLOCKS))), SRCALPHA)
-result.blit(atlas, (0, 0), Rect(0, 0, SIZE * 3, SIZE * HAND_DRAWN))
-for row, faces in enumerate(BLOCKS, HAND_DRAWN):
+result = Surface((SIZE * 3, SIZE * len(BLOCKS)), SRCALPHA)
+for row, faces in enumerate(BLOCKS):
     for column, face in enumerate(faces):
         result.blit(transform.scale(face, (SIZE, SIZE)), (column * SIZE, row * SIZE))
 image.save(result, PATH)
-print(f"{PATH}: {HAND_DRAWN + len(BLOCKS)} blocks")
+print(f"{PATH}: {len(BLOCKS)} blocks")
