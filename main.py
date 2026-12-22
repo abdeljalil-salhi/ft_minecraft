@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+from getpass import getuser
 from sys import exit
 
 from srcs.compile_cache import set_compile_cache
@@ -13,7 +14,7 @@ def main() -> None:
     parser = ArgumentParser(description="ft_minecraft")
     parser.add_argument("--join", metavar="ADDRESS", help="play on a server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--name", default="Player", help="shown to the other players")
+    parser.add_argument("--name", default=getuser(), help="shown to the other players")
     arguments = parser.parse_args()
 
     try:
