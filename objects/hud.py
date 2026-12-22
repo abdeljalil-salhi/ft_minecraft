@@ -199,6 +199,7 @@ class HUD:
             self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
         self.render_player_names()
         self.render_crosshair()
+        self.render_hint()
         self.render_hotbar()
         self.render_messages()
         if self.show_players:
@@ -274,6 +275,13 @@ class HUD:
                     h + 2 * border,
                     color,
                 )
+
+    def render_hint(self) -> None:
+        """Explains how to light the TNT, when looking at some."""
+        voxel_id = self.game.scene.world.voxel_handler.voxel_id
+        if voxel_id == Texture.TNT.value and not self.game.scene.hand.has_bow():
+            y = self.height / 2 - 52
+            self.render_text(self.width / 2, y, "Right click to light", 28)
 
     def render_aim(self) -> None:
         """

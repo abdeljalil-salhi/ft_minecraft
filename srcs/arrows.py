@@ -57,6 +57,9 @@ class Arrow:
             if self.is_in_voxel():
                 self.is_stuck = True
                 self.server.send_event("arrow", self.id, self.position)
+                x, y, z = (floor(axis) for axis in self.position)
+                if self.server.light_tnt(x, y, z):
+                    self.life = 0
                 break
             if self.hit_monster():
                 self.life = 0

@@ -39,6 +39,8 @@ change it, 0 to disable it).
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
   the further and the stronger. Right click to cancel. Needs arrows
+- **TNT**: right click on it (or shoot an arrow at it) and run: it explodes 3 seconds
+  later. It also lights the TNT around it
 - **Buckets**: place a source of water, or take it back
 - **Seeds**: on grass or dirt, they grow into wheat. The saplings become trees
 - **Bread**: gives health
@@ -50,7 +52,7 @@ change it, 0 to disable it).
 | Space | Jump, swim up |
 | F, then E / A | Fly, up / down |
 | Left click | Attack, dig, place, or use the selected item |
-| Right click | Switch between digging and placing |
+| Right click | Switch between digging and placing, or light the TNT |
 | Wheel, 1 to 0 | Choose a voxel |
 | C | Inventory and crafting |
 | Tab / F3 | Players / statistics |

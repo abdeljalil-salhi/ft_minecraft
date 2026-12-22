@@ -236,5 +236,14 @@ class VoxelHandler:
         else:
             self.remove_voxel()
 
+    def light_tnt(self) -> bool:
+        """Lights the TNT in front of the player. False if there is none."""
+        if self.voxel_id != Texture.TNT.value:
+            return False
+        # The server replaces the voxel, and tells everyone
+        position = [int(axis) for axis in self.voxel_world_position]
+        self.game.network.send({"type": "light", "position": position})
+        return True
+
     def switch_interaction_mode(self) -> None:
         self.interaction_mode = not self.interaction_mode

@@ -7,7 +7,8 @@ from glm import dvec3, mat4, rotate, scale, translate, vec3
 from meshes.entity_mesh import EntityMesh
 from meshes.model_mesh import BOW
 from objects.items import ITEM_IDS, Item
-from objects.texturing import FIRST_PLANT, is_water
+from objects.particles import Particles
+from objects.texturing import FIRST_PLANT, Texture, is_water
 from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE, PLAYER_WIDTH
 from srcs.physics import get_ground
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from srcs.engine import Engine
 
 PLAYER, ZOMBIE, CREEPER, ARROW = 0, 1, 2, 3  # See `Kind` in srcs/monsters.py
+TNT = 100  # Lit, before its explosion
 
 # Parts of the textures of each kind, in the order of assets/entities.png
 FACE, HEAD, BODY, ARM, LEG = range(5)
@@ -24,6 +26,7 @@ ARROW_TEXTURE = 15
 PIXEL = 1.8 / 32  # The models are 32 pixels high, for 1.8 voxels
 SWING_TIME = 0.3  # In seconds
 HURT_TIME = 0.35
+FUSE_SOUND_TIME = 1.4  # The sound is played again until the explosion
 ITEM_DISTANCE = 60.0  # What the players hold is not visible further than that
 
 
@@ -47,6 +50,8 @@ class Entity:
         self.walk_strength = 0.0  # 0 = not moving, 1 = walking
         self.swing = 0.0  # Remaining time of the animations
         self.hurt = 0.0
+        self.fuse = 0.0  # Only for the TNT, in seconds
+        self.next_fuse_sound = 0.0
 
     @property
     def steps(self) -> int:
@@ -75,6 +80,8 @@ class Entity:
 
     def get_parts(self, eye: dvec3, time: float) -> list[tuple]:
         """Returns the boxes of the model: [(matrix, texture, redness), ...]"""
+        if self.kind == TNT:
+            return []  # Drawn by `Entities.render_tnt`
         model = translate(vec3(self.position - eye))
         model = rotate(model, -self.yaw, vec3(0, 1, 0))
         if self.is_exploding:
@@ -134,6 +141,7 @@ class Entities:
         self.players: list[tuple[str, int]] = []  # Names and health, with ourselves
         self.mesh = EntityMesh(game)
         self.swing = 0.0  # Animation of our own arm
+        self.particles = Particles()
         # Our own body is not visible, but its shadow is
         self.body = Entity(0, PLAYER, game.player.position, game.player.yaw)
 
@@ -167,6 +175,9 @@ class Entities:
             present.add(id)
             entity = self.set_entity(id, ARROW, dvec3(x, y, z), yaw)
             entity.pitch = pitch
+        for id, x, y, z, fuse in message["tnt"]:
+            present.add(id)
+            self.set_entity(id, TNT, dvec3(x, y, z), 0.0).fuse = fuse
         self.entities = {id: e for id, e in self.entities.items() if id in present}
 
     def set_entity(self, id: int, kind: int, position: dvec3, yaw: float) -> Entity:
@@ -185,6 +196,8 @@ class Entities:
         if name in ("swing", "hurt", "death", "explosion", "bow", "arrow"):
             self.game.mixer.play(name, position)
 
+        if name == "explosion":
+            self.particles.add_explosion(position)
         if is_own:
             if name == "hurt":
                 self.game.player.hurt_time = HURT_TIME
@@ -206,6 +219,7 @@ class Entities:
         self.body.position = dvec3(player.position)  # No delay for ourselves
         self.body.swing = self.swing
 
+        self.particles.update(delta_time)
         for entity in self.entities.values():
             steps, was_exploding = entity.steps, entity.was_exploding
             entity.update(delta_time)
@@ -215,6 +229,12 @@ class Entities:
         self, entity: Entity, steps: int, was_exploding: bool, delta_time: float
     ) -> None:
         """Steps, growls... These are not sent by the server: we guess them."""
+        if entity.kind == TNT:
+            entity.fuse -= delta_time
+            if self.game.time >= entity.next_fuse_sound:
+                entity.next_fuse_sound = self.game.time + FUSE_SOUND_TIME
+                self.game.mixer.play("fuse", entity.position)
+            return
         if entity.steps != steps and entity.kind != ARROW:
             x, y, z = (floor(axis) for axis in entity.position)
             world = self.game.scene.world
@@ -238,7 +258,7 @@ class Entities:
         closest = handler.voxel_distance if handler.voxel_id else MAX_RAY_DISTANCE
         target = None
         for entity in self.entities.values():
-            if entity.kind in (PLAYER, ARROW):
+            if entity.kind in (PLAYER, ARROW, TNT):
                 continue
             # Go through the box: enter it on the 3 axes before leaving it on one
             enter, leave = 0.0, closest
@@ -258,8 +278,10 @@ class Entities:
         for entity in self.entities.values():
             if hypot(*(entity.position - eye)) < 200:
                 parts += entity.get_parts(eye, time)
+        parts += self.particles.get_parts(eye)
         self.mesh.draw(parts)
         self.render_items(eye)
+        self.render_tnt(eye)
 
     def render_items(self, eye: dvec3) -> None:
         """Draws what the other players hold."""
@@ -276,6 +298,19 @@ class Entities:
             matrix = translate(entity.hand, vec3(3, 1, 0))
             matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
             self.game.scene.hand.mesh.draw(entity.item, matrix, red)
+
+    def render_tnt(self, eye: dvec3) -> None:
+        """The TNT that is lit: it flashes, faster and faster, and grows at the end."""
+        for entity in self.entities.values():
+            if entity.kind != TNT:
+                continue
+            fuse = max(entity.fuse, 0)
+            is_white = sin(28 / (fuse + 0.5)) > 0
+            size = 1 + 0.25 * max(1 - fuse / 0.3, 0)
+            matrix = translate(vec3(entity.position - eye) + vec3(0, 0.5, 0))
+            matrix = scale(matrix, vec3(size / 16))
+            # A negative redness is white (see entity.frag)
+            self.game.scene.hand.mesh.draw(Texture.TNT.value, matrix, -float(is_white))
 
     def render_shadows(self) -> None:
         """Draws what is close enough to have a shadow, with our own body."""

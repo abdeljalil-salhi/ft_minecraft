@@ -84,6 +84,9 @@ TEXTURES = [
     with_rectangles(noisy(ROBE), ((86, 58, 40), 3, 0, 2, 8)),
     with_rectangles(noisy(ROBE), (SKIN, 0, 7, 8, 1)),
     with_rectangles(noisy(ROBE), (SHOES, 0, 7, 8, 1)),
+    # Explosions: 2 for the fire, 3 for the smoke
+    *[noisy((250, 170, 50), 45) for _ in range(2)],
+    *[noisy((96, 94, 92), 16) for _ in range(3)],
 ]
 
 result = Surface((SIZE, SIZE * len(TEXTURES)))

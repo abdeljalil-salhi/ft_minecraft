@@ -158,8 +158,9 @@ class Player(Camera):
                     self.game.network.send({"type": "attack", "id": target.id})
                 else:
                     voxel_handler.set_voxel()
-            elif event.button == 3:  # Right-click: switch interaction mode
-                voxel_handler.switch_interaction_mode()
+            elif event.button == 3:  # Right-click: light TNT, or switch the mode
+                if not voxel_handler.light_tnt():
+                    voxel_handler.switch_interaction_mode()
             elif event.button in (4, 5):  # Wheel: change the selected slot
                 inventory = self.game.inventory
                 step = 1 if event.button == 5 else -1

@@ -94,7 +94,7 @@ class Monster(Body):
         if self.kind == Kind.CREEPER:
             self.fuse = self.fuse + delta_time if is_close else 0.0
             if self.fuse >= CREEPER_FUSE:
-                self.server.explode(self)
+                self.server.explode_creeper(self)
         elif is_close and self.cooldown <= 0:
             self.cooldown = ZOMBIE_COOLDOWN
             self.server.send_event("swing", self.id, self.position)

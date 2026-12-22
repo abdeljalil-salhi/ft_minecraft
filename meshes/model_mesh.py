@@ -51,7 +51,7 @@ class ModelMesh:
         Args:
             model (int | str): Id of a voxel or an item, ARM, BOW...
             matrix (mat4): Places the model, relatively to the camera.
-            red (float): 1 when hurt.
+            red (float): 1 when hurt, -1 to be white instead.
         """
         if model not in self.vaos:
             vertices = self.context.buffer(array(self.build(model), dtype="f4"))

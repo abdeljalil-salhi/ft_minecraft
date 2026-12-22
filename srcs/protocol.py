@@ -9,6 +9,7 @@ Client -> server
     swing                              The player moved its arm (to dig or attack)
     attack   id                        The player hit a monster
     shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
+    light    position                  Lights the TNT at this position
     eat                                Some bread: gives health
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
@@ -17,7 +18,8 @@ Server -> client
                                        what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
-    state    players, monsters, arrows  Several times per second (see `game_server.py`)
+    state    players, monsters, arrows, tnt
+                                       Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died
     teleport   position                The player went through a portal

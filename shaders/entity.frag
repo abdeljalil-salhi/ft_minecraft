@@ -34,7 +34,10 @@ void main()
         sun = texture(shadow_map, (shadow_matrix * vec4(position, 1.0)).xyz * 0.5 + 0.5);
     }
     color *= 0.5 + 0.15 * sun + 0.4 * sun * max(dot(normal, sun_direction), 0.0);
-    color = mix(color, vec3(1.0, 0.1, 0.1), 0.45 * red);
+    if (red < 0.0)
+        color = mix(color, vec3(1.0), -0.6 * red);  // The TNT flashes in white
+    else
+        color = mix(color, vec3(1.0, 0.1, 0.1), 0.45 * red);
 
     // Same fog as the chunks (see chunk.frag)
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;

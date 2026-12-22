@@ -1,7 +1,7 @@
 import asyncio
 import sys
 from collections import OrderedDict
-from math import cos, floor, sin
+from math import ceil, cos, floor, sin
 from random import choice, uniform
 from time import monotonic
 from traceback import print_exc
@@ -25,6 +25,7 @@ from srcs.protocol import (
     read_slots,
 )
 from srcs.save import Save
+from srcs.tnt import TNT_FUSE, Tnt
 from srcs.villages import is_village_position
 from srcs.water import WaterFlow
 from srcs.web_map import WebMap
@@ -43,6 +44,13 @@ DESPAWN_DISTANCE = 80.0
 
 MAX_LOADED_CHUNKS = 400
 MAX_ARROWS = 100
+
+TNT_RADIUS = 4.2  # In voxels
+TNT_DAMAGE = 32  # In the center. Less when further
+CREEPER_RADIUS = 2.6
+CREEPER_DAMAGE = 17
+MAX_TNT = 300  # Lit at the same time. The others stay simple voxels
+MAX_EXPLOSIONS = 3  # At each update, for the TNT
 BREAD_HEALTH = 6
 PORTAL_TIME = 1.5  # Seconds in a portal before the teleportation
 
@@ -166,6 +174,7 @@ class GameServer:
         self.players: dict[int, ServerPlayer] = {}
         self.monsters: dict[int, Monster] = {}
         self.arrows: dict[int, Arrow] = {}
+        self.tnt: dict[int, Tnt] = {}  # Only what is lit
         self.water = WaterFlow(self.world)
         self.garden = Garden(self.world)
         for (cx, cy, cz), chunk in self.world.edits.items():
@@ -309,6 +318,10 @@ class GameServer:
                 self.attack(player, message.get("id"))
             case "shoot":
                 self.shoot(player, message)
+            case "light":
+                position = dvec3(*read_position(message.get("position")))
+                if self.is_ready and length(position - player.position) <= REACH:
+                    self.light_tnt(*(floor(axis) for axis in position))
             case "eat":
                 player.health = min(player.health + BREAD_HEALTH, MAX_HEALTH)
             case "inventory":
@@ -423,29 +436,65 @@ class GameServer:
         player.position = dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
         player.has_moved = False
 
-    def explode(self, monster: Monster) -> None:
-        self.monsters.pop(monster.id, None)
-        self.send_event("explosion", monster.id, monster.position)
+    # ---------------------------------------------------------------- Explosions
 
-        center = monster.position + dvec3(0, 0.5, 0)
+    def light_tnt(self, x: int, y: int, z: int, fuse: float = TNT_FUSE) -> bool:
+        """Replaces the voxel by a `Tnt`, that explodes later. False if it's not TNT."""
+        if len(self.tnt) >= MAX_TNT or self.world.get_voxel(x, y, z) != Texture.TNT.value:
+            return False
+        self.edit_voxels([[x, y, z, 0]])
+        self.tnt[self.next_id] = Tnt(self, dvec3(x + 0.5, y, z + 0.5), fuse)
+        self.next_id += 1
+        return True
+
+    def update_tnt(self, delta_time: float) -> None:
+        explosions = 0
+        for id, tnt in list(self.tnt.items()):
+            tnt.update(delta_time)
+            # Not all at the same time, else the game would freeze
+            if tnt.fuse <= 0 and explosions < MAX_EXPLOSIONS:
+                explosions += 1
+                del self.tnt[id]
+                self.explode(id, tnt.position + dvec3(0, 0.5, 0), TNT_RADIUS, TNT_DAMAGE)
+
+    def explode_creeper(self, monster: Monster) -> None:
+        self.monsters.pop(monster.id, None)
+        position = monster.position + dvec3(0, 0.5, 0)
+        self.explode(monster.id, position, CREEPER_RADIUS, CREEPER_DAMAGE)
+
+    def explode(self, id: int, center: dvec3, radius: float, damage: int) -> None:
+        """Destroys the voxels in a sphere, and hurts everyone up to twice as far."""
+        self.send_event("explosion", id, center)
+
         x, y, z = (floor(axis) for axis in center)
-        radius = 2.6
-        voxels = [
-            [x + dx, y + dy, z + dz, 0]
-            for dx in range(-3, 4)
-            for dy in range(-3, 4)
-            for dz in range(-3, 4)
-            if length(dvec3(dx, dy, dz)) < radius
-            # Keep a floor, and the water
-            and y + dy > 1
-            and is_explodable(self.world.get_voxel(x + dx, y + dy, z + dz))
-        ]
+        size = range(-ceil(radius), ceil(radius) + 1)
+        voxels = []
+        for dx in size:
+            for dy in size:
+                for dz in size:
+                    # Keep a floor, and the water
+                    if length(dvec3(dx, dy, dz)) >= radius or y + dy <= 1:
+                        continue
+                    position = x + dx, y + dy, z + dz
+                    # A chain reaction: the other TNT explodes just after
+                    if self.light_tnt(*position, uniform(0.2, 0.7)):
+                        continue
+                    if is_explodable(self.world.get_voxel(*position)):
+                        voxels.append([*position, 0])
         if voxels:
             self.edit_voxels(voxels)
+
+        def get_damage(position: dvec3) -> int:
+            distance = length(position + dvec3(0, 0.9, 0) - center)
+            return ceil(damage * (1 - distance / (2 * radius)))
+
         for player in list(self.players.values()):
-            distance = length(player.position - monster.position)
-            if distance < 5:
-                self.hurt_player(player, int(16 * (1 - distance / 5)) + 1)
+            if player.has_moved and get_damage(player.position) > 0:
+                self.hurt_player(player, get_damage(player.position))
+        for monster in list(self.monsters.values()):
+            if get_damage(monster.position) > 0:
+                direction = monster.position - center
+                self.hurt_monster(monster, get_damage(monster.position), direction)
 
     # ---------------------------------------------------------------- Loop
 
@@ -472,6 +521,7 @@ class GameServer:
                 arrow.update(delta_time)
                 if arrow.life <= 0:
                     del self.arrows[arrow.id]
+            self.update_tnt(delta_time)
             self.update_nature(now)
             for player in self.players.values():
                 self.update_portal(player, delta_time)
@@ -632,6 +682,7 @@ class GameServer:
         Players: [id, name, health, x, y, z, yaw, pitch, item in the hand]
         Monsters: [id, kind, x, y, z, yaw, is about to explode]
         Arrows: [id, x, y, z, yaw, pitch]
+        TNT: [id, x, y, z, seconds before the explosion]
         """
         return {
             "type": "state",
@@ -652,5 +703,9 @@ class GameServer:
                 + [round(axis, 3) for axis in a.position]
                 + [round(a.yaw, 3), round(a.pitch, 3)]
                 for a in self.arrows.values()
+            ],
+            "tnt": [
+                [id] + [round(axis, 3) for axis in t.position] + [round(t.fuse, 2)]
+                for id, t in self.tnt.items()
             ],
         }
