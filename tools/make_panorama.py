@@ -15,9 +15,12 @@ from srcs.compile_cache import set_compile_cache  # noqa: E402
 set_compile_cache()
 
 from glm import cross, dvec3, vec3  # noqa: E402
-from pygame import HIDDEN, Surface, image, transform  # noqa: E402
+from numpy import array, clip, frombuffer, linspace, ndarray, pad, sqrt  # noqa: E402
+from pygame import HIDDEN, Surface, image, surfarray, transform  # noqa: E402
 
 from objects.menu import PANORAMA  # noqa: E402
+from objects.texturing import SKYBOX_COLOR  # noqa: E402
+from settings import FAR, NEAR  # noqa: E402
 from srcs.engine import Engine  # noqa: E402
 from srcs.worlds import create_world, delete_world  # noqa: E402
 
@@ -30,6 +33,15 @@ CROPPED_SIZE = 2 * SIZE
 MARGIN = 256
 PHOTO_SIZE = CROPPED_SIZE + 2 * MARGIN
 SEED = 16
+RENDER_DISTANCE = 20  # In chunks. More than in the game: it only has to be drawn once
+
+# The distance is blurry, like in a photo: sharp until the first number, in voxels, and as
+# blurry as possible after the second one
+BLUR_DISTANCES = (60, 350)
+BLUR_RADIUS = 3  # In pixels of the final image
+HAZE = 0.22  # Part of the color of the sky added to what is far
+GLOW = 0.16  # Light around what is bright
+WARMTH = (1.03, 1.0, 0.98)  # Red, green, blue
 POSITION = (0, 82, 0)
 # Direction of the camera, and what is at the top of the photo
 SIDES = (
@@ -40,6 +52,44 @@ SIDES = (
     (vec3(0, 0, 1), vec3(0, 1, 0)),
     (vec3(0, 0, -1), vec3(0, 1, 0)),
 )
+
+
+def blur(pixels: ndarray, radius: int) -> ndarray:
+    """
+    Each pixel becomes the average of its neighbors, on a line then on a column. Doing it 3
+    times is very close to a real (gaussian) blur, and much faster.
+    """
+    size = 2 * radius + 1
+    for _ in range(3):
+        for axis in (0, 1):
+            borders = [(0, 0)] * pixels.ndim
+            borders[axis] = (radius + 1, radius)
+            # With the sums from the start, the sum of any part is a simple difference
+            sums = pad(pixels, borders, mode="edge").cumsum(axis=axis, dtype="f8")
+            end = sums.take(range(size, sums.shape[axis]), axis=axis)
+            start = sums.take(range(sums.shape[axis] - size), axis=axis)
+            pixels = ((end - start) / size).astype("f4")
+    return pixels
+
+
+def develop(colors: ndarray, distances: ndarray) -> ndarray:
+    """Makes a photo softer. The colors are between 0 and 1."""
+    near, far = BLUR_DISTANCES
+    depth = clip((distances - near) / (far - near), 0, 1)[..., None]
+
+    # Only what is far is mixed: else the close objects would leave a halo around them
+    weight = depth + 0.001
+    soft = blur(colors * weight, BLUR_RADIUS) / blur(weight, BLUR_RADIUS)
+    colors = colors + (soft - colors) * depth
+
+    # The sky is not affected by the haze: it's already its color
+    is_ground = (distances < FAR * 0.9)[..., None]
+    colors += (array(SKYBOX_COLOR) - colors) * HAZE * depth * is_ground
+
+    # What is bright shines on what is around
+    glow = blur(clip(colors - 0.55, 0, 1), 40)
+    colors = 1 - (1 - colors) * (1 - GLOW * glow * 2)
+    return clip(colors * array(WARMTH), 0, 1)
 
 
 class Camera(Engine):
@@ -62,23 +112,38 @@ class Camera(Engine):
         # The shadow maps are not updated at each frame
         for _ in range(70):
             self.scene.renderer.render(self.scene)
-        pixels = self.scene.renderer.color.read()
-        photo = image.frombytes(pixels, (PHOTO_SIZE, PHOTO_SIZE), "RGBA").convert(24)
-        photo = photo.subsurface((MARGIN, MARGIN, CROPPED_SIZE, CROPPED_SIZE))
-        photo = transform.smoothscale(photo, (SIZE, SIZE))
+        renderer = self.scene.renderer
+        size = PHOTO_SIZE // 2
+        photo = image.frombytes(renderer.color.read(), (PHOTO_SIZE,) * 2, "RGBA")
+        photo = transform.smoothscale(photo.convert(24), (size, size))
+        colors = surfarray.array3d(photo).astype("f4") / 255
+
+        # The depth is between 0 and 1: find the real distance. 1 pixel out of 2 is enough
+        depth = frombuffer(renderer.depth.read(), "f4").reshape((PHOTO_SIZE,) * 2)
+        depth = depth[::2, ::2].T
+        z = NEAR * FAR / (FAR - depth * (FAR - NEAR))
+        side = linspace(-1, 1, size) * PHOTO_SIZE / CROPPED_SIZE
+        distances = z * sqrt(1 + side[:, None] ** 2 + side[None, :] ** 2)
+
+        # Cropped after the blur, that also needs what is outside
+        pixels = (develop(colors, distances) * 255).astype("u1")
+        photo = surfarray.make_surface(pixels)
+        photo = photo.subsurface((MARGIN // 2, MARGIN // 2, SIZE, SIZE))
         return transform.flip(photo, False, True)
 
 
 def main() -> None:
     world = create_world("panorama", SEED)
     game = Camera()
-    game.options.render_distance = 14
+    game.options.render_distance = RENDER_DISTANCE
     game.play_alone(world)
     while not game.is_playing:
         game.update()
         sleep(0.002)  # Lets the workers work
     game.scene.voxel_marker.render = game.scene.hand.render = lambda: None
     game.scene.hud.render = lambda: None
+    # It would forget the depth of the world
+    game.scene.renderer.render_hand = lambda scene: None
 
     position = [float(axis) for axis in sys.argv[1:4]] or POSITION
     game.player.position = dvec3(*position)
