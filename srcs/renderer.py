@@ -19,6 +19,8 @@ from numpy import array
 from objects.texturing import SKYBOX_COLOR, SUN_DIRECTION, UNDERWATER_COLOR
 from settings import (
     CHUNK_SIZE,
+    ENTITY_SHADOW_DISTANCE,
+    ENTITY_SHADOW_SIZE,
     SHADOW_DISTANCES,
     SHADOW_MAP_SIZE,
     SSAO_RADIUS,
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 SHADOW_UNITS = (4, 5)
 COLOR_UNIT, NORMAL_UNIT, DEPTH_UNIT, SSAO_UNIT = 6, 7, 8, 9
 ENTITY_UNIT = 10
+ENTITY_SHADOW_UNIT = 11
 
 # How far behind the player the sun is when drawing the shadows
 SUN_DISTANCE = 300.0
@@ -115,6 +118,32 @@ class ShadowMap:
                 chunk.mesh.render_with(shader, FACES_IN_SUN)
 
 
+class EntityShadowMap:
+    """
+    The same for the players and the monsters, that move all the time: this one is drawn
+    at each frame. It's separate to not draw the chunks again too.
+    """
+
+    def __init__(self, game: "Engine") -> None:
+        self.game = game
+        self.texture = game.context.depth_texture((ENTITY_SHADOW_SIZE,) * 2)
+        self.texture.compare_func = "<="
+        self.texture.filter = (LINEAR, LINEAR)
+        self.texture.repeat_x = self.texture.repeat_y = False
+        self.texture.use(location=ENTITY_SHADOW_UNIT)
+        self.framebuffer = game.context.framebuffer(depth_attachment=self.texture)
+
+        # Always centered on the camera
+        size = ENTITY_SHADOW_DISTANCE
+        view = lookAt(SUN_DIRECTION * 100, vec3(0), vec3(0, 1, 0))
+        self.matrix = ortho(-size, size, -size, size, 1, 200) * view
+
+    def update(self) -> None:
+        self.framebuffer.use()
+        self.framebuffer.clear()
+        self.game.scene.entities.render_shadows()
+
+
 class Renderer:
     """
     Draws a frame, in this order:
@@ -137,6 +166,8 @@ class Renderer:
             ShadowMap(game, distance, unit, period)
             for distance, unit, period in zip(SHADOW_DISTANCES, SHADOW_UNITS, (4, 60))
         ]
+
+        self.entity_shadow_map = EntityShadowMap(game)
 
         size = self.context.screen.size
         self.color = self.create_texture(size, 4, COLOR_UNIT)
@@ -184,6 +215,15 @@ class Renderer:
             chunk[f"shadow_matrix_{i}"].write(shadow_map.matrix)
         chunk["shadow_distances"] = SHADOW_DISTANCES
 
+        chunk["entity_shadow_map"] = ENTITY_SHADOW_UNIT
+        chunk["entity_shadow_matrix"].write(self.entity_shadow_map.matrix)
+        chunk["entity_shadow_distance"] = ENTITY_SHADOW_DISTANCE
+        self.shader.entity_shadow["matrix_light"].write(self.entity_shadow_map.matrix)
+
+        self.shader.entity["shadow_map"] = SHADOW_UNITS[0]
+        self.shader.entity["shadow_matrix"].write(self.shadow_maps[0].matrix)
+        self.shader.entity["shadow_distance"] = SHADOW_DISTANCES[0]
+
         self.shader.shadow["unit_texture_array"] = 1
 
         self.shader.entity["matrix_projection"].write(projection)
@@ -224,6 +264,9 @@ class Renderer:
             # The positions are relative to the camera, but the map to its own center
             offset = vec3(player.eye - shadow_map.center)
             chunk[f"shadow_offset_{i}"].write(offset)
+            if i == 0:
+                self.shader.entity["shadow_offset"].write(offset)
+        self.shader.entity["shadows_enabled"] = self.shadows_enabled
 
         rotation = mat3(player.matrix_view)
         self.shader.sky["inverse_view"].write(inverse(rotation))
@@ -235,6 +278,8 @@ class Renderer:
         for shadow_map in self.shadow_maps:
             if self.shadows_enabled or shadow_map.center is None:
                 shadow_map.update()
+        if self.shadows_enabled:
+            self.entity_shadow_map.update()
         self.update_uniforms()
 
         self.world_framebuffer.use()

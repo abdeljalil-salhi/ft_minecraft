@@ -48,6 +48,9 @@ uniform mat4 shadow_matrix_1;
 uniform vec3 shadow_offset_0;          // From the center of the map to the camera
 uniform vec3 shadow_offset_1;
 uniform vec2 shadow_distances;
+uniform sampler2DShadow entity_shadow_map;  // Players and monsters
+uniform mat4 entity_shadow_matrix;
+uniform float entity_shadow_distance;
 
 // Direction of each face. The plants are considered as horizontal, like the ground
 const vec3 normals[7] = vec3[7](
@@ -80,7 +83,13 @@ float get_sun_light(vec3 normal)
     if (distance_to_camera < shadow_distances.x)
     {
         vec3 position = relative_position + shadow_offset_0 + normal * 0.06;
-        return read_shadow_map(shadow_map_0, (shadow_matrix_0 * vec4(position, 1.0)).xyz * 0.5 + 0.5);
+        float light = read_shadow_map(shadow_map_0, (shadow_matrix_0 * vec4(position, 1.0)).xyz * 0.5 + 0.5);
+        if (light > 0.0 && distance_to_camera < entity_shadow_distance)
+        {
+            position = relative_position + normal * 0.03;
+            light *= read_shadow_map(entity_shadow_map, (entity_shadow_matrix * vec4(position, 1.0)).xyz * 0.5 + 0.5);
+        }
+        return light;
     }
     vec3 position = relative_position + shadow_offset_1 + normal * 0.35;
     float light = read_shadow_map(shadow_map_1, (shadow_matrix_1 * vec4(position, 1.0)).xyz * 0.5 + 0.5);

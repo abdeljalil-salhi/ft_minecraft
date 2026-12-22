@@ -28,6 +28,7 @@ class Shader:
         self.hud = self.get_program("hud")
         self.shadow = self.get_program("shadow")
         self.entity = self.get_program("entity")
+        self.entity_shadow = self.get_program("entity_shadow")
         self.sky = self.get_program("screen", "sky")
         self.ssao = self.get_program("screen", "ssao")
         self.ssao_blur = self.get_program("screen", "ssao_blur")

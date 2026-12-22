@@ -52,6 +52,8 @@ MAX_UPLOADS = 8  # Meshes sent to the GPU per frame (more = faster loading, less
 # GRAPHICS SETTINGS
 SHADOW_MAP_SIZE = 2048  # Higher = more precise shadows, but slower
 SHADOW_DISTANCES = (40.0, 240.0)  # Reach of the precise shadows, and of the others
+ENTITY_SHADOW_SIZE = 1024  # For the players and the monsters
+ENTITY_SHADOW_DISTANCE = 24.0
 SSAO_SAMPLES = 12  # Higher = smoother, but slower
 SSAO_RADIUS = 1.2  # In voxels
 

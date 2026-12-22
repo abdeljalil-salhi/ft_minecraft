@@ -29,6 +29,14 @@ class EntityMesh:
             ],
         )
 
+        self.shadow_vao = self.context.vertex_array(
+            game.shader.entity_shadow,
+            [
+                (self.cube, "3f 5x4", "in_position"),
+                (self.instances, "16f 2x4 /i", "in_model"),
+            ],
+        )
+
     @staticmethod
     def get_cube():
         """A cube of size 1, centered on (0, 0, 0)."""
@@ -49,8 +57,10 @@ class EntityMesh:
                     vertices += [*position, *normal, corner[0], 1 - corner[1]]
         return array(vertices, dtype="f4")
 
-    def draw(self, parts: list[tuple]) -> None:
+    def draw(self, parts: list[tuple], is_shadow: bool = False) -> None:
         """Draws the boxes given by `Entity.get_parts`."""
+        if not parts:
+            return
         parts = parts[:MAX_PARTS]
         data = [
             concatenate((frombuffer(matrix.to_bytes(), dtype="f4"), (texture, red)))
@@ -58,4 +68,5 @@ class EntityMesh:
         ]
         self.instances.orphan()
         self.instances.write(array(data, dtype="f4"))
-        self.vao.render(instances=len(parts))
+        vao = self.shadow_vao if is_shadow else self.vao
+        vao.render(instances=len(parts))

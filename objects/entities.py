@@ -6,7 +6,7 @@ from glm import dvec3, mat4, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
 from objects.texturing import Texture, is_solid
-from settings import MAX_RAY_DISTANCE
+from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -116,6 +116,8 @@ class Entities:
         self.players: list[tuple[str, int]] = []  # Names and health, with ourselves
         self.mesh = EntityMesh(game)
         self.swing = 0.0  # Animation of our own arm
+        # Our own body is not visible, but its shadow is
+        self.body = Entity(0, PLAYER, game.player.position, game.player.yaw)
 
     def set_state(self, message: dict) -> None:
         """Applies the state sent by the server (see `GameServer.get_state`)."""
@@ -165,6 +167,14 @@ class Entities:
     def update(self) -> None:
         delta_time = min(self.game.delta_time * 0.001, 0.1)
         self.swing = max(self.swing - delta_time, 0)
+
+        player = self.game.player
+        self.body.target = dvec3(player.position)
+        self.body.target_yaw, self.body.pitch = player.yaw, player.pitch
+        self.body.update(delta_time)
+        self.body.position = dvec3(player.position)  # No delay for ourselves
+        self.body.swing = self.swing
+
         for entity in self.entities.values():
             steps, was_exploding = entity.steps, entity.was_exploding
             entity.update(delta_time)
@@ -218,6 +228,15 @@ class Entities:
                 parts += entity.get_parts(eye, time)
         parts.append(self.get_own_arm())
         self.mesh.draw(parts)
+
+    def render_shadows(self) -> None:
+        """Draws what is close enough to have a shadow, with our own body."""
+        eye, time = self.game.player.eye, self.game.time
+        parts = self.body.get_parts(eye, time)
+        for entity in self.entities.values():
+            if hypot(*(entity.position - eye)) < ENTITY_SHADOW_DISTANCE:
+                parts += entity.get_parts(eye, time)
+        self.mesh.draw(parts, is_shadow=True)
 
     def get_own_arm(self) -> tuple:
         """The arm in the corner of the screen, that moves when digging or attacking."""

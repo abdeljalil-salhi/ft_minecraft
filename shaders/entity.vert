@@ -14,6 +14,7 @@ uniform mat4 matrix_view;
 
 out vec2 uv;
 out vec3 normal;
+out vec3 relative_position;  // From the camera
 flat out int layer;
 flat out float red;
 
@@ -22,6 +23,7 @@ void main()
     vec4 position = in_model * vec4(in_position, 1.0);  // From the camera
     gl_Position = matrix_projection * matrix_view * position;
 
+    relative_position = position.xyz;
     uv = in_uv;
     // The scale of the box is not the same on all the axes: dividing by its square keeps
     // the normal perpendicular to the face
