@@ -38,7 +38,8 @@ void main()
     float speed = (is_snow == 1 ? 2.0 : 19.0) * (0.85 + 0.3 * random.w);
     position.y = mod(random.y * height - time * speed - eye.y, height) - height / 2.0;
 
-    if (column.g < 0.5 || position.y < column.r - eye_height)
+    // Too close to the camera, a drop would cover a part of the screen
+    if (column.g < 0.5 || position.y < column.r - eye_height || length(position.xz) < 1.2)
     {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // Out of the screen
         return;
