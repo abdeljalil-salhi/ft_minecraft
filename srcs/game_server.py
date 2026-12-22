@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections import OrderedDict
 from math import cos, floor, sin
 from random import choice, uniform
@@ -117,6 +118,10 @@ class GameServer:
         listener = await asyncio.start_server(self.handle_client, host, port)
         port = listener.sockets[0].getsockname()[1]
         print(f"Server listening on port {port}", flush=True)
+        if self.is_local:
+            # The game only reads the line above, and can be closed before the server:
+            # writing to it would then fail. The errors still go to the terminal
+            sys.stdout = sys.stderr
 
         tasks = [asyncio.create_task(self.prepare()), asyncio.create_task(self.loop())]
         if self.is_local:
@@ -160,10 +165,15 @@ class GameServer:
         finally:
             if player:
                 self.players.pop(player.id, None)
-                print(f"{player.name} left", flush=True)
                 if self.is_local and not self.players:
                     self.stopped.set()
             writer.close()
+            if player:
+                self.log(f"{player.name} left")
+
+    def log(self, text: str) -> None:
+        if not self.is_local:
+            print(text, flush=True)
 
     def accept(
         self, message: dict, writer: asyncio.StreamWriter
@@ -195,7 +205,7 @@ class GameServer:
         ]
         writer.write(encode({"type": "welcome", "id": player.id, "edits": edits}))
         self.players[player.id] = player
-        print(f"{name} joined ({len(self.players)} players)", flush=True)
+        self.log(f"{name} joined ({len(self.players)} players)")
         return player
 
     def handle_message(self, player: ServerPlayer, message: dict) -> None:
@@ -245,7 +255,7 @@ class GameServer:
         if not isinstance(voxels, list) or (player and len(voxels) > MAX_EDITS):
             raise ValueError("invalid edits")
 
-        accepted = []
+        accepted, refused = [], []
         for voxel in voxels:
             if not isinstance(voxel, list) or len(voxel) != 4:
                 raise ValueError("invalid voxel")
@@ -255,11 +265,16 @@ class GameServer:
             if not 0 <= y < WORLD_HEIGHT * CHUNK_SIZE:
                 continue
             if player and length(dvec3(x, y, z) - player.position) > REACH:
+                # Refused, but the client already shows it: send the real voxel back
+                if self.is_ready:
+                    refused.append([x, y, z, self.world.get_voxel(x, y, z)])
                 continue
             self.world.set_voxel(x, y, z, voxel_id)
             accepted.append([x, y, z, voxel_id])
         if accepted:
             self.broadcast({"type": "edits", "voxels": accepted})
+        if refused:
+            self.send(player, encode({"type": "edits", "voxels": refused}))
 
     # ---------------------------------------------------------------- Fights
 

@@ -3,7 +3,7 @@ from math import atan, tan, sqrt
 
 
 # GAME SETTINGS
-WINDOW_TITLE = "ft_vox"
+WINDOW_TITLE = "ft_minecraft"
 WINDOW_RESOLUTION = vec2(1920, 1080)
 KEYBOARD_QWERTY = False  # Set to False for AZERTY keyboard layout
 SHOW_CHUNKS = False

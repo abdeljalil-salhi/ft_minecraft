@@ -21,7 +21,10 @@ def start_local_server() -> int:
     """
     # Port 0: the system chooses a free one, and the server prints it
     command = [sys.executable, "server.py", "--local", "--port", "0"]
-    process = Popen(command, stdin=DEVNULL, stdout=PIPE, text=True)
+    # In its own session: Ctrl+C only stops the game, then the server saves and stops
+    process = Popen(
+        command, stdin=DEVNULL, stdout=PIPE, text=True, start_new_session=True
+    )
     for line in process.stdout:
         if line.startswith("Server listening on port "):
             return int(line.split()[-1])
