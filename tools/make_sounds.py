@@ -200,4 +200,5 @@ creak = np.tanh(4 * creak) * np.sin(np.pi * t / t[-1]) ** 2
 save("chest_open", 0.5 * creak + 0.5 * noise(0.45, 300, 1800) * creak ** 2, 0.35)
 knock = slide(0.25, 170, 90) * fade_out(0.25, 22) + 0.7 * noise(0.25, 150, 1200) * fade_out(0.25, 35)
 save("chest_close", knock, 0.45)
+save("pickup", slide(0.09, 420, 980) * fade_out(0.09, 35), 0.4)
 save("click", slide(0.06, 900, 520) * fade_out(0.06, 70), 0.5)

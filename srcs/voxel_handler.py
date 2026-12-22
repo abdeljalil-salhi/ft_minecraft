@@ -3,9 +3,9 @@ from typing import TYPE_CHECKING
 from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
-from objects.items import Item, get_drops
+from objects.items import Item
 from objects.texturing import FIRST_PLANT, SOILS, Texture, is_chest, is_solid, is_water
-from objects.tools import can_harvest, get_dig_time
+from objects.tools import get_dig_time
 from settings import (
     CHUNK_AREA,
     CHUNK_SIZE,
@@ -199,18 +199,11 @@ class VoxelHandler:
             self.new_voxel_id = self.inventory.get_selected_voxel()
 
     def remove_voxel(self) -> None:
-        if is_chest(self.voxel_id or 0):
-            # The server gives what it contains, if there is enough space
-            position = [int(axis) for axis in self.voxel_world_position]
-            self.game.network.send({"type": "dig_chest", "position": position})
-        elif self.voxel_id:
+        """The server drops what the voxel gives, and we pick it up by walking there."""
+        if self.voxel_id:
             self.game.mixer.play("harvest", volume=0.5)
             self.world.remove_voxel(tuple(self.voxel_world_position))
-            if can_harvest(int(self.voxel_id), self.inventory.get_selected_item()):
-                for id, count in get_drops(int(self.voxel_id)):
-                    self.inventory.add(id, count)
-            # Already dug: don't pick it up twice with 2 clicks in the same frame
-            self.voxel_id = 0
+            self.voxel_id = 0  # Not twice with 2 clicks in the same frame
 
     def get_voxel_id(self, voxel_world_position: ivec3) -> tuple:
         """

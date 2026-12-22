@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING
 from objects.inventory import Slot, add_to_slots, click_stack
 from objects.items import Item
 from objects.texturing import CHEST, Texture, is_chest
-from srcs.protocol import MAX_SLOTS, encode, read_slots
-from srcs.torches import get_alone_torches
+from srcs.protocol import encode, read_slots
 
 if TYPE_CHECKING:
     from srcs.game_server import GameServer, ServerPlayer
@@ -171,7 +170,10 @@ class Chests:
             self.get_slots(position)  # What it contains must be known before the edit
             return []
 
+        # What it contains falls on the ground
         partner = get_partner(self.world, position)
+        stacks = [(s.voxel_id, s.count) for s in self.get_slots(position) if s]
+        self.server.drops.add_in_voxel(stacks, position)
         self.contents.pop(position, None)
         self.world.save.delete_chest(position)
         if partner is None:
@@ -179,23 +181,6 @@ class Chests:
         self.get_slots(partner)
         other_id = self.world.get_voxel(*partner)
         return [[*partner, other_id - (other_id - CHEST) % 3]]
-
-    def dig(self, player: "ServerPlayer", position: tuple) -> None:
-        """Gives the chest to the player with all it contains, if there is enough space."""
-        if not is_chest(self.world.get_voxel(*position)):
-            return
-        stacks = [slot for slot in self.get_slots(position) if slot] + [Slot(CHEST, 1)]
-        slots = unpack(player.slots or [None] * MAX_SLOTS)
-        if any(add_to_slots(slots, stack.voxel_id, stack.count) for stack in stacks):
-            text = "Not enough space in the inventory for what the chest contains"
-            self.server.send(player, encode({"type": "message", "text": text}))
-            return
-        self.server.edit_voxels([[*position, 0]])
-        torches = get_alone_torches(self.world, *position)
-        self.server.edit_voxels([[*torch, 0] for torch in torches])
-        stacks += [Slot(Texture.TORCH.value, 1) for _ in torches]
-        player.slots = pack(slots)  # Until the game sends it
-        self.server.send(player, encode({"type": "items", "stacks": pack(stacks)}))
 
     # ---------------------------------------------------------------- Players
 

@@ -15,7 +15,8 @@ Client -> server
     chest_click  slot, held, is_partial   A click on a slot, with what the cursor holds. If
                                        the slot is null: puts it anywhere in the chest
     chest_close
-    dig_chest    position              Takes the chest, with all it contains
+    dig      position                  Removes a voxel: what it gives falls on the ground
+    drop     stack                     Throws [voxel id, count] in front of the player
     pause    value                     Stops or continues the time, only when playing alone
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
@@ -24,7 +25,7 @@ Server -> client
                                        the same world, all the edits, and what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
-    state    players, monsters, arrows, tnt, time
+    state    players, monsters, arrows, tnt, drops, time
                                        Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died

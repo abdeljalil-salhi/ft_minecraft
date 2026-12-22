@@ -13,6 +13,7 @@ from pygame import (
     GL_CONTEXT_PROFILE_MASK,
     GL_DEPTH_SIZE,
     K_ESCAPE,
+    KMOD_SHIFT,
     KEYDOWN,
     MOUSEBUTTONDOWN,
     OPENGL,
@@ -21,6 +22,7 @@ from pygame import (
     K_TAB,
     K_c,
     K_f,
+    K_g,
     K_h,
     K_o,
     K_p,
@@ -305,9 +307,9 @@ class Engine:
                 case "held":
                     self.inventory_screen.receive_held(message["stack"])
                 case "items":
-                    self.mixer.play("harvest", volume=0.5)
+                    self.mixer.play("pickup", volume=0.6)
                     for id, count in message["stacks"]:
-                        self.inventory.add(id, count)
+                        self.inventory.receive(id, count)
                 case "message":
                     self.scene.hud.add_message(message["text"])
                 case "teleport":
@@ -369,6 +371,8 @@ class Engine:
                 self.change_option("show_stats", not self.options.show_stats)
             elif e.key == K_c:
                 self.inventory_screen.toggle()
+            elif e.key == K_g and not self.inventory_screen.is_open:
+                self.inventory.throw_selected_item(bool(e.mod & KMOD_SHIFT))
             elif e.key == K_TAB:
                 self.scene.hud.show_players ^= True
             elif e.key == K_f:

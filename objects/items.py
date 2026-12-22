@@ -6,7 +6,7 @@ can't be placed in the world. Also what the voxels give when dug, and the crafti
 from enum import Enum
 from random import random
 
-from objects.texturing import Texture
+from objects.texturing import CHEST, Texture, is_chest
 
 
 class Item(Enum):
@@ -40,6 +40,9 @@ class Item(Enum):
     DIAMOND_AXE = 325
     DIAMOND_SHOVEL = 326
     DIAMOND_SWORD = 327
+    # Left by the monsters
+    ROTTEN_FLESH = 328
+    GUNPOWDER = 329
 
 
 ITEM_IDS = {item.value for item in Item}
@@ -108,6 +111,7 @@ RECIPES = [
     ((Texture.OBSIDIAN.value, 1), {Texture.STONE_BRICKS.value: 2, Item.COAL.value: 1}),
     ((Texture.PORTAL.value, 1), {Texture.OBSIDIAN.value: 4, Item.GOLD.value: 1}),
     ((Texture.TNT.value, 1), {Texture.SAND.value: 2, Item.COAL.value: 2}),
+    ((Texture.TNT.value, 2), {Texture.SAND.value: 2, Item.GUNPOWDER.value: 1}),
 ]
 
 # The same 4 tools with each material: (material, name)
@@ -143,5 +147,7 @@ def get_name(id: int) -> str:
 
 def get_drops(voxel_id: int) -> list[tuple[int, int]]:
     """Returns what a voxel gives when it's dug: [(id, count), ...]"""
+    if is_chest(voxel_id):
+        voxel_id = CHEST  # The other ids are its directions
     drops = DROPS.get(voxel_id, [(voxel_id, 1, 1.0)])
     return [(id, count) for id, count, chance in drops if random() < chance]

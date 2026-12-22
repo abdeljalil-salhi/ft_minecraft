@@ -7,7 +7,6 @@ from numpy import count_nonzero, ndarray, ones
 from meshes.chunk_mesh_builder import build_chunk_mesh
 from meshes.light import LIGHT_MARGIN, LIGHT_SIZE, MAX_LIGHT, changes_light
 from objects.chunk import Chunk
-from objects.texturing import Texture, is_plant
 from objects.voxels import build_voxels
 from settings import (
     CHUNK_SIZE,
@@ -17,7 +16,7 @@ from settings import (
     WORKER_THREADS,
     WORLD_HEIGHT,
 )
-from srcs.torches import get_alone_torches
+from srcs.torches import get_fallen
 from srcs.voxel_handler import VoxelHandler
 
 if TYPE_CHECKING:
@@ -36,8 +35,6 @@ NEIGHBOR_SLICES = {
     1: slice(0, LIGHT_MARGIN),
 }
 SIDES = (-1, 0, 1)
-
-TORCH = Texture.TORCH.value
 
 # Progress of the chunks (see `World.get_state`)
 MISSING, GENERATING, GENERATED, MESHING, READY = range(5)
@@ -369,20 +366,12 @@ class World:
 
     def remove_voxel(self, voxel_world_position: tuple) -> None:
         """Digs a voxel, and updates what is around it."""
-        x, y, z = voxel_world_position
-
-        # The server then makes the water flow in the hole
-        self.set_voxel(voxel_world_position, 0)
-
-        # A plant can't stay without ground
-        above = self.get_voxel(x, y + 1, z)
-        if is_plant(above) and above != TORCH:
-            self.set_voxel((x, y + 1, z), 0)
-
-        # The torches that were held by this voxel fall in the inventory
-        for position in get_alone_torches(self, x, y, z):
-            self.set_voxel(position, 0)
-            self.game.inventory.add(TORCH, 1)
+        position = [int(axis) for axis in voxel_world_position]
+        # Immediately here. The server does the same thing for everyone, then drops what
+        # the voxels give, and makes the water flow in the hole
+        self.set_voxels([[*position, 0]])
+        self.set_voxels([[*fallen, 0] for fallen in get_fallen(self, *position)])
+        self.game.network.send({"type": "dig", "position": position})
 
     def render(self) -> None:
         self.visible_chunks = [

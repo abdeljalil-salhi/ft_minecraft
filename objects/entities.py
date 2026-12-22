@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 PLAYER, ZOMBIE, CREEPER, ARROW = 0, 1, 2, 3  # See `Kind` in srcs/monsters.py
 TNT = 100  # Lit, before its explosion
+ITEM = 101  # On the ground
 
 # Parts of the textures of each kind, in the order of assets/entities.png
 FACE, HEAD, BODY, ARM, LEG = range(5)
@@ -43,7 +44,8 @@ class Entity:
         self.yaw = self.target_yaw = yaw
         self.pitch = 0.0
         self.light = vec2(1, 0)  # See `World.get_light`
-        self.item = 0  # Voxel or item in the hand of a player
+        self.item = 0  # Voxel or item in the hand of a player, or on the ground
+        self.count = 1  # Only on the ground
         self.hand = mat4()  # Its position, updated by `get_parts`
         self.is_exploding = False
         self.is_burning = False
@@ -88,8 +90,8 @@ class Entity:
 
     def get_parts(self, eye: dvec3, time: float) -> list[tuple]:
         """Returns the boxes of the model: [(matrix, texture, redness, light), ...]"""
-        if self.kind == TNT:
-            return []  # Drawn by `Entities.render_tnt`
+        if self.kind in (TNT, ITEM):
+            return []  # Drawn by `render_tnt` and `render_drops`
         model = translate(vec3(self.position - eye))
         model = rotate(model, -self.yaw, vec3(0, 1, 0))
         if self.is_exploding:
@@ -187,6 +189,10 @@ class Entities:
         for id, x, y, z, fuse in message["tnt"]:
             present.add(id)
             self.set_entity(id, TNT, dvec3(x, y, z), 0.0).fuse = fuse
+        for id, item, count, x, y, z in message["drops"]:
+            present.add(id)
+            entity = self.set_entity(id, ITEM, dvec3(x, y, z), 0.0)
+            entity.item, entity.count = item, count
         self.entities = {id: e for id, e in self.entities.items() if id in present}
 
     def set_entity(self, id: int, kind: int, position: dvec3, yaw: float) -> Entity:
@@ -252,6 +258,8 @@ class Entities:
                 entity.next_fuse_sound = self.game.time + FUSE_SOUND_TIME
                 self.game.mixer.play("fuse", entity.position)
             return
+        if entity.kind == ITEM:
+            return
         if entity.steps != steps and entity.kind != ARROW:
             x, y, z = (floor(axis) for axis in entity.position)
             world = self.game.scene.world
@@ -275,7 +283,7 @@ class Entities:
         closest = handler.voxel_distance if handler.voxel_id else MAX_RAY_DISTANCE
         target = None
         for entity in self.entities.values():
-            if entity.kind in (PLAYER, ARROW, TNT):
+            if entity.kind in (PLAYER, ARROW, TNT, ITEM):
                 continue
             # Go through the box: enter it on the 3 axes before leaving it on one
             enter, leave = 0.0, closest
@@ -299,12 +307,15 @@ class Entities:
         self.mesh.draw(parts)
         self.render_items(eye)
         self.render_tnt(eye)
+        self.render_drops(eye)
 
     def render_items(self, eye: dvec3) -> None:
         """Draws what the other players hold."""
         self.game.shader.model["light_distance"] = 1.0
         for entity in self.entities.values():
-            if not entity.item or hypot(*(entity.position - eye)) > ITEM_DISTANCE:
+            if entity.kind != PLAYER or not entity.item:
+                continue
+            if hypot(*(entity.position - eye)) > ITEM_DISTANCE:
                 continue
             red = 1.0 if entity.hurt > 0 else 0.0
             if entity.item == Item.BOW.value:
@@ -315,6 +326,26 @@ class Entities:
             matrix = translate(entity.hand, vec3(3, 1, 0))
             matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
             self.game.scene.hand.mesh.draw(entity.item, matrix, entity.light, red)
+
+    def render_drops(self, eye: dvec3) -> None:
+        """The items on the ground: they turn, and go up and down."""
+        for entity in self.entities.values():
+            distance = hypot(*(entity.position - eye))
+            if entity.kind != ITEM or distance > ITEM_DISTANCE:
+                continue
+            time = self.game.time + entity.id * 0.7  # Not all together
+            is_flat = entity.item in ITEM_IDS or is_plant(entity.item)
+            height = 0.26 + 0.06 * sin(time * 2.5)
+            matrix = translate(vec3(entity.position - eye) + vec3(0, height, 0))
+            matrix = rotate(matrix, time * 1.2, vec3(0, 1, 0))
+            matrix = scale(matrix, vec3((0.4 if is_flat else 0.26) / 16))
+            # A big stack looks like a small pile
+            copies = 1 + (entity.count > 1) + (entity.count > 16)
+            for i in range(copies):
+                offset = vec3(i * 2, i * 3, i * 3) if is_flat else vec3(i * 5, i * 6, i * 5)
+                self.game.scene.hand.mesh.draw(
+                    entity.item, translate(matrix, offset), entity.light
+                )
 
     def render_tnt(self, eye: dvec3) -> None:
         """The TNT that is lit: it flashes, faster and faster, and grows at the end."""

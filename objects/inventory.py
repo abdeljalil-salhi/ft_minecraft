@@ -121,6 +121,26 @@ class Inventory:
         """
         return add_to_slots(self.slots, voxel_id, count) == 0
 
+    def receive(self, id: int, count: int) -> None:
+        """From the ground. If the space was used in the meantime, the rest goes back there."""
+        rest = add_to_slots(self.slots, id, count)
+        if rest:
+            self.throw(Slot(id, rest))
+
+    def throw(self, stack: Slot) -> None:
+        """Puts a stack on the ground, in front of us. It must already be out of the slots."""
+        self.game.network.send({"type": "drop", "stack": [stack.voxel_id, stack.count]})
+
+    def throw_selected_item(self, is_everything: bool) -> None:
+        slot = self.slots[self.selected_slot]
+        if slot:
+            count = slot.count if is_everything else 1
+            slot.count -= count
+            if slot.count == 0:
+                self.slots[self.selected_slot] = None
+            self.throw(Slot(slot.voxel_id, count))
+            self.game.player.swing()
+
     def count(self, voxel_id: int) -> int:
         return sum(s.count for s in self.slots if s and s.voxel_id == voxel_id)
 

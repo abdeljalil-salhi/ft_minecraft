@@ -1,4 +1,4 @@
-from objects.texturing import LIGHTS, Texture, is_solid
+from objects.texturing import FIRST_PLANT, LIGHTS, Texture, is_solid
 
 TORCH = Texture.TORCH.value
 
@@ -14,14 +14,20 @@ def can_hold_torch(world, x: int, y: int, z: int) -> bool:
     return any(is_solid(world.get_voxel(x + dx, y + dy, z + dz)) for dx, dy, dz in HOLDERS)
 
 
-def get_alone_torches(world, x: int, y: int, z: int) -> list[tuple]:
-    """Returns the torches that nothing holds anymore, after removing this voxel."""
+def get_fallen(world, x: int, y: int, z: int) -> list[tuple]:
+    """
+    Returns what nothing holds anymore, after removing this voxel: the torches around it,
+    and the plant above it.
+    """
     positions = [(x - dx, y - dy, z - dz) for dx, dy, dz in HOLDERS]
-    return [
+    fallen = [
         position
         for position in positions
         if world.get_voxel(*position) == TORCH and not can_hold_torch(world, *position)
     ]
+    if FIRST_PLANT <= world.get_voxel(x, y + 1, z) < Texture.PORTAL.value:
+        fallen.append((x, y + 1, z))
+    return fallen
 
 
 def is_lit(world, x: int, y: int, z: int, level: int) -> bool:

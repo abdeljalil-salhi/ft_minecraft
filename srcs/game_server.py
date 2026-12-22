@@ -2,13 +2,14 @@ import asyncio
 import sys
 from collections import OrderedDict
 from math import ceil, cos, floor, sin
-from random import choice, uniform
+from random import choice, randint, random, uniform
 from time import monotonic
 from traceback import print_exc
 
 from glm import dvec3, length, normalize
 from numpy import ndarray
 
+from objects.items import Item, get_drops
 from objects.texturing import (
     LAST_CHEST,
     LEAVES,
@@ -18,7 +19,7 @@ from objects.texturing import (
     is_solid,
     is_water,
 )
-from objects.tools import get_damage
+from objects.tools import can_harvest, get_damage
 from settings import (
     CHUNK_SIZE,
     DAY_LENGTH,
@@ -31,6 +32,7 @@ from srcs.arrows import Arrow
 from srcs.biomes import get_column
 from srcs.chests import Chests
 from srcs.daytime import START_TIME, get_sun_direction, is_night
+from srcs.drops import Drops
 from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
 from srcs.nether import get_other_side, is_nether
@@ -44,7 +46,7 @@ from srcs.protocol import (
 )
 from srcs.save import Save
 from srcs.tnt import TNT_FUSE, Tnt
-from srcs.torches import get_alone_torches, is_lit
+from srcs.torches import get_fallen, is_lit
 from srcs.villages import is_village_position
 from srcs.water import WaterFlow
 from srcs.web_map import WebMap
@@ -83,6 +85,14 @@ GROWTH_PERIOD = 1.0
 GROWTH_DISTANCE = 120.0  # The plants only grow around the players
 
 SAVE_PERIOD = 10.0  # In seconds, for the players. The voxels are saved immediately
+
+
+EXPLOSION_DROPS = 0.25  # Part of the voxels that are not lost in an explosion
+# What the monsters leave: (id, minimum, maximum, chance)
+MONSTER_LOOT = {
+    Kind.ZOMBIE: ((Item.ROTTEN_FLESH.value, 1, 2, 0.75), (Item.IRON.value, 1, 1, 0.08)),
+    Kind.CREEPER: ((Item.GUNPOWDER.value, 1, 2, 0.8),),
+}
 
 
 def is_explodable(voxel_id: int) -> bool:
@@ -220,6 +230,7 @@ class GameServer:
                     origin[0] + x, origin[1] + y, origin[2] + z, voxel_id
                 )
         self.next_id = 1
+        self.drops = Drops(self)
         self.next_flow = 0.0
         self.next_growth = 0.0
         self.next_spawn = 0.0
@@ -365,14 +376,17 @@ class GameServer:
                 position = dvec3(*read_position(message.get("position")))
                 if self.is_ready and length(position - player.position) <= REACH:
                     self.light_tnt(*(floor(axis) for axis in position))
-            case "chest_open" | "dig_chest" as action:
+            case "chest_open":
                 position = dvec3(*read_position(message.get("position")))
                 if self.is_ready and length(position - player.position) <= REACH:
-                    position = tuple(floor(axis) for axis in position)
-                    if action == "dig_chest":
-                        self.chests.dig(player, position)
-                    else:
-                        self.chests.open(player, position)
+                    self.chests.open(player, tuple(floor(axis) for axis in position))
+            case "dig":
+                position = read_position(message.get("position"))
+                self.dig(player, tuple(floor(axis) for axis in position))
+            case "drop":
+                (stack,) = read_slots([message.get("stack")])
+                if stack:
+                    self.drops.throw(player, *stack)
             case "chest_click":
                 self.chests.click(player, message)
             case "chest_close":
@@ -386,7 +400,8 @@ class GameServer:
                 player.selected = int(read_number(message.get("selected")))
 
     def save_players(self) -> None:
-        """With the time of the day."""
+        """With the time of the day, and the items on the ground."""
+        self.drops.save()
         self.world.save.save_number("time", self.time)
         for player in self.players.values():
             self.world.save.save_player(player.name, player.to_dict())
@@ -441,7 +456,7 @@ class GameServer:
             if self.is_ready:
                 old_id = self.world.get_voxel(x, y, z)
                 if player and is_chest(old_id) and not is_chest(voxel_id):
-                    refused.append([x, y, z, old_id])  # Only with "dig_chest"
+                    refused.append([x, y, z, old_id])  # Only with "dig"
                     continue
                 if is_chest(old_id) or is_chest(voxel_id):
                     has_chest = True
@@ -462,6 +477,31 @@ class GameServer:
             self.edit_voxels(halves)
             self.chests.update_viewers()
 
+    def dig(self, player: ServerPlayer, position: tuple) -> None:
+        """Removes a voxel. What it gives falls on the ground."""
+        if not self.is_ready:
+            self.edit_voxels([[*position, 0]], player)
+            return
+        voxel_id = self.world.get_voxel(*position)
+        is_too_far = length(dvec3(*position) - player.position) > REACH
+        if voxel_id == 0 or is_water(voxel_id) or is_too_far:
+            # Someone was faster: the game must see the real voxel again
+            edit = [*position, voxel_id]
+            self.send(player, encode({"type": "edits", "voxels": [edit]}))
+            return
+        self.edit_voxels([[*position, 0]])
+        if can_harvest(voxel_id, player.get_item()):
+            self.drops.add_in_voxel(get_drops(voxel_id), position)
+        self.remove_fallen([position])
+
+    def remove_fallen(self, positions: list[tuple]) -> None:
+        """Must be called after removing voxels: the torches and plants they held fall."""
+        fallen = {f for position in positions for f in get_fallen(self.world, *position)}
+        stacks = [(position, self.world.get_voxel(*position)) for position in fallen]
+        self.edit_voxels([[*position, 0] for position in fallen])
+        for position, voxel_id in stacks:
+            self.drops.add_in_voxel(get_drops(voxel_id), position)
+
     # ---------------------------------------------------------------- Fights
 
     def attack(self, player: ServerPlayer, id: int) -> None:
@@ -480,10 +520,19 @@ class GameServer:
         monster.fuse = 0.0
 
         if monster.health <= 0:
-            del self.monsters[monster.id]
-            self.send_event("death", monster.id, monster.position)
+            self.kill(monster)
         else:
             self.send_event("hurt", monster.id, monster.position)
+
+    def kill(self, monster: Monster) -> None:
+        """What it had falls on the ground."""
+        if self.monsters.pop(monster.id, None) is None:
+            return
+        self.send_event("death", monster.id, monster.position)
+        for id, low, high, chance in MONSTER_LOOT.get(monster.kind, ()):
+            if random() < chance:
+                position = monster.position + dvec3(0, 0.6, 0)
+                self.drops.add(id, randint(low, high), position)
 
     def shoot(self, player: ServerPlayer, message: dict) -> None:
         now = monotonic()
@@ -562,9 +611,17 @@ class GameServer:
                     if is_explodable(self.world.get_voxel(*position)):
                         voxels.append([*position, 0])
         if voxels:
+            # Some of the voxels fall on the ground, the others are lost
+            fallen = [
+                (voxel[:3], get_drops(voxel_id))
+                for voxel in voxels
+                if is_chest(voxel_id := self.world.get_voxel(*voxel[:3]))
+                or random() < EXPLOSION_DROPS
+            ]
             self.edit_voxels(voxels)
-            torches = {t for x, y, z, _ in voxels for t in get_alone_torches(self.world, x, y, z)}
-            self.edit_voxels([[*position, 0] for position in torches])
+            for position, stacks in fallen:
+                self.drops.add_in_voxel(stacks, position)
+            self.remove_fallen([tuple(voxel[:3]) for voxel in voxels])
 
         def get_damage(position: dvec3) -> int:
             distance = length(position + dvec3(0, 0.9, 0) - center)
@@ -607,6 +664,7 @@ class GameServer:
                 if arrow.life <= 0:
                     del self.arrows[arrow.id]
             self.update_tnt(delta_time)
+            self.drops.update(delta_time)
             self.update_nature(now)
             for player in self.players.values():
                 self.update_portal(player, delta_time)
@@ -789,9 +847,9 @@ class GameServer:
     def burn(self, monster: Monster) -> None:
         monster.health -= BURNING_DAMAGE
         if monster.health <= 0:
-            self.monsters.pop(monster.id, None)
-        name = "death" if monster.health <= 0 else "hurt"
-        self.send_event(name, monster.id, monster.position)
+            self.kill(monster)
+        else:
+            self.send_event("hurt", monster.id, monster.position)
 
     def heal_players(self, now: float) -> None:
         for player in self.players.values():
@@ -805,6 +863,7 @@ class GameServer:
         Monsters: [id, kind, x, y, z, yaw, is about to explode, is burning]
         Arrows: [id, x, y, z, yaw, pitch]
         TNT: [id, x, y, z, seconds before the explosion]
+        Drops: [id, item, count, x, y, z]
         """
         return {
             "type": "state",
@@ -831,4 +890,5 @@ class GameServer:
                 [id] + [round(axis, 3) for axis in t.position] + [round(t.fuse, 2)]
                 for id, t in self.tnt.items()
             ],
+            "drops": self.drops.get_state(),
         }

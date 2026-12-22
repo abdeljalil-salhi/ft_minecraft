@@ -67,6 +67,8 @@ class InventoryScreen:
             if self.held:  # No space: put it back in the chest
                 self.send_click(None)
             self.game.network.send({"type": "chest_close"})
+        elif self.held:
+            self.throw_held(self.held.count)
         self.held = self.chest = None
 
     def store_held(self) -> None:
@@ -164,7 +166,18 @@ class InventoryScreen:
                 return i
         return None
 
+    def is_outside(self, x: int, y: int) -> bool:
+        is_inside = 0 <= x - self.x < self.width and 0 <= y - self.y < self.height
+        return not is_inside
+
     # ---------------------------------------------------------------- Clicks
+
+    def throw_held(self, count: int) -> None:
+        """Puts on the ground what the cursor holds."""
+        self.inventory.throw(Slot(self.held.voxel_id, count))
+        self.held.count -= count
+        if self.held.count == 0:
+            self.held = None
 
     def click(self, button: int) -> None:
         """
@@ -177,6 +190,9 @@ class InventoryScreen:
         if self.is_waiting or button not in (1, 3):
             return
         position = self.game.cursor.get_position()
+        if self.held and self.is_outside(*position):
+            self.throw_held(1 if button == 3 else self.held.count)
+            return
         is_quick = bool(key.get_mods() & KMOD_SHIFT) and self.held is None
         slot = self.find_slot(*position)
         if slot is not None:

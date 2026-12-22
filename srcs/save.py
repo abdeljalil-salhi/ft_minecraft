@@ -70,6 +70,10 @@ class Save:
             """
         )
 
+        self.database.execute(
+            "CREATE TABLE IF NOT EXISTS drops (id INTEGER PRIMARY KEY, data TEXT)"
+        )
+
     def load_number(self, name: str, default: float) -> float:
         """Returns what was given to `save_number`, about the world itself."""
         if self.database is None:
@@ -148,6 +152,28 @@ class Save:
             )
         except Error as error:
             print(f"A chest could not be deleted: {error}")
+
+    def load_drops(self) -> list:
+        """Returns what was given to `save_drops`."""
+        if self.database is None:
+            return []
+        try:
+            row = self.database.execute("SELECT data FROM drops").fetchone()
+            return loads(row[0]) if row else []
+        except (Error, ValueError) as error:
+            print(f"The items on the ground could not be loaded: {error}")
+            return []
+
+    def save_drops(self, drops: list) -> None:
+        """Saves the items on the ground, all together: there are not many of them."""
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "INSERT OR REPLACE INTO drops VALUES (0, ?)", (dumps(drops),)
+            )
+        except Error as error:
+            print(f"The items on the ground could not be saved: {error}")
 
     def load_player(self, name: str) -> dict:
         """Returns what was given to `save_player`, or {} for a new player."""

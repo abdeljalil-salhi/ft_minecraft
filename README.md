@@ -68,6 +68,15 @@ in wood, stone, iron and diamond, and never break.
 Without a pickaxe, the stones give nothing. The iron needs a stone pickaxe, the gold and the
 diamond an iron one, and the obsidian a diamond one. All the times are in `objects/tools.py`.
 
+## Items on the ground
+
+What is dug falls on the ground, and is picked up by walking on it. It stays there 5 minutes,
+even after leaving the game. The zombies leave some flesh, and the creepers some gunpowder.
+The arrows that missed can be taken back. An explosion leaves a quarter of the voxels.
+
+`G` throws the selected item (Shift + `G` for the whole stack), and so does a click outside of
+the inventory.
+
 ## Items
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
@@ -79,8 +88,8 @@ diamond an iron one, and the obsidian a diamond one. All the times are in `objec
 - **Bread**: gives health
 - **Chest** (8 planks): right click on it to open it. Shift + click moves a stack between the
   inventory and the chest. 2 chests next to each other, with the same direction, become a
-  large one: 54 slots instead of 27. Digging a chest gives what it contains, but an explosion
-  destroys everything. The houses of the villages have some, with a few items inside
+  large one: 54 slots instead of 27. What a chest contains falls on the ground when
+  it's destroyed. The houses of the villages have some, with a few items inside
 - **Portal**: stand in it to go to the Nether, and to come back
 
 | Key (AZERTY) | Action |
@@ -91,6 +100,7 @@ diamond an iron one, and the obsidian a diamond one. All the times are in `objec
 | Left click | Attack, dig (hold it), place, or use the selected item |
 | Right click | Switch between digging and placing, light the TNT, or open a chest |
 | Wheel, 1 to 0 | Choose a voxel |
+| G | Throw the selected item |
 | C | Inventory and crafting |
 | Esc | Pause, settings |
 | Tab / F3 | Players / statistics |
