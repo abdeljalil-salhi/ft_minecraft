@@ -30,6 +30,8 @@ BORDER_COLOR = (150, 155, 168, 200)
 
 NAME_TIME = 2.0  # Seconds during which the name of the selected voxel is visible
 MESSAGE_TIME = 6.0
+MAX_VISIBLE_MESSAGES = 6
+MAX_MESSAGES = 16  # Visible when the chat is open
 DEATH_TIME = 3.0
 NAME_DISTANCE = 40.0  # The names of the players further than that are hidden
 
@@ -372,14 +374,20 @@ class HUD:
     def add_message(self, text: str) -> None:
         """Displays a text during a few seconds, on the left of the screen."""
         self.messages.append((text, self.game.time + MESSAGE_TIME))
-        self.messages = self.messages[-6:]
+        self.messages = self.messages[-MAX_MESSAGES:]
 
     def render_messages(self) -> None:
-        self.messages = [m for m in self.messages if m[1] > self.game.time]
+        """The last ones, or all of them when the chat is open."""
+        is_open = self.game.chat.is_open
         for i, (text, end) in enumerate(reversed(self.messages)):
+            remaining = end - self.game.time
+            if not is_open and (remaining <= 0 or i >= MAX_VISIBLE_MESSAGES):
+                break  # The next ones are older
             img = self.game.textures.get_text(text)
-            opacity = min(end - self.game.time, 1.0)
-            self.render_image(MARGIN, 110 + i * 24, img, opacity)
+            opacity = 1.0 if is_open else min(remaining, 1.0)
+            self.render_image(MARGIN, 162 + i * 24, img, opacity)
+        if is_open:
+            self.game.chat.render()
 
     def show_death(self) -> None:
         self.death_end = self.game.time + DEATH_TIME
@@ -433,6 +441,7 @@ class HUD:
             f"[H] Shading: {self.game.shading_mode}\n"
             f"[Tab] Players: {len(self.game.scene.entities.players)}\n"
             f"[C] Inventory\n"
+            f"[Enter] Chat\n"
             f"[F3] Hide"
         )
 

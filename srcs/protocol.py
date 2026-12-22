@@ -18,6 +18,7 @@ Client -> server
     chest_close
     dig      position                  Removes a voxel: what it gives falls on the ground
     drop     stack                     Throws [voxel id, count] in front of the player
+    chat     text                      A message for all the players
     pause    value                     Stops or continues the time, only when playing alone
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
@@ -48,6 +49,7 @@ DEFAULT_PORT = 4242
 UPDATES_PER_SECOND = 20
 MAX_COORDINATE = 30_000_000
 MAX_SLOTS = 40
+MAX_CHAT = 100  # Letters in a message
 
 
 def encode(message: dict) -> bytes:

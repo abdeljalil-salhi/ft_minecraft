@@ -45,6 +45,7 @@ from srcs.garden import Garden
 from srcs.monsters import ANIMALS, Kind, Monster
 from srcs.nether import get_other_side, is_nether
 from srcs.protocol import (
+    MAX_CHAT,
     UPDATES_PER_SECOND,
     decode,
     encode,
@@ -64,6 +65,7 @@ MAX_PLAYERS = 16
 MAX_HEALTH = 20
 REACH = 12.0  # A bit more than MAX_RAY_DISTANCE: the player moves in the meantime
 MAX_EDITS = 64  # In a single message
+CHAT_PERIOD = 0.4  # Seconds between 2 messages of the same player
 MAX_WAITING_BYTES = 50_000_000  # A client that doesn't read is disconnected
 
 MONSTERS_PER_PLAYER = 5
@@ -204,6 +206,7 @@ class ServerPlayer:
         self.chest: tuple | None = None  # Position of the one that is open
         self.bed: tuple | None = None  # Where it comes back after dying
         self.is_sleeping = False
+        self.next_chat = 0.0  # Time when it can write again
         self.next_shot = 0.0  # Time when the bow can be used again
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
@@ -440,6 +443,8 @@ class GameServer:
                 self.chests.close(player)
             case "eat":
                 self.eat(player, message.get("item"))
+            case "chat":
+                self.chat(player, message.get("text"))
             case "pause":
                 self.is_paused = self.is_local and message.get("value") is True
             case "inventory":
@@ -474,6 +479,18 @@ class GameServer:
         self.broadcast(
             {"type": "event", "name": name, "id": id, "position": position}, ignored
         )
+
+    def chat(self, player: ServerPlayer, text: str) -> None:
+        if not isinstance(text, str):
+            raise ValueError("not a text")
+        text = "".join(letter for letter in text if letter.isprintable()).strip()
+        now = monotonic()
+        if not text or now < player.next_chat:
+            return
+        player.next_chat = now + CHAT_PERIOD
+        text = f"<{player.name}> {text[:MAX_CHAT]}"
+        self.log(text)
+        self.broadcast({"type": "message", "text": text})
 
     # ---------------------------------------------------------------- Voxels
 

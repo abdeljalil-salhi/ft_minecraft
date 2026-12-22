@@ -19,6 +19,7 @@ from pygame import (
     OPENGL,
     QUIT,
     K_F3,
+    K_RETURN,
     K_TAB,
     K_c,
     K_f,
@@ -46,6 +47,7 @@ from pygame import (
 )
 from moderngl import BLEND, CULL_FACE, DEPTH_TEST, create_context
 
+from objects.chat import Chat
 from objects.cursor import Cursor
 from objects.inventory import Inventory
 from objects.inventory_screen import InventoryScreen
@@ -163,7 +165,9 @@ class Engine:
     @property
     def has_cursor(self) -> bool:
         """The mouse moves the cursor instead of the camera."""
-        return self.menu.is_open or (self.is_playing and self.inventory_screen.is_open)
+        return self.menu.is_open or (
+            self.is_playing and (self.inventory_screen.is_open or self.chat.is_open)
+        )
 
     def play_alone(self, world: WorldFile) -> None:
         """Opens one of our worlds, or creates it."""
@@ -195,6 +199,7 @@ class Engine:
         self.shader.set_render_distance(self.options.render_distance)
         self.scene = Scene(self)
         self.inventory_screen = InventoryScreen(self)
+        self.chat = Chat(self)
 
     def start_game(self) -> None:
         """The chunks around the player are ready."""
@@ -206,6 +211,8 @@ class Engine:
     def leave_game(self, error: str = None) -> None:
         """Returns to the main menu, and shows the error if there is one."""
         if self.is_playing:
+            if self.chat.is_open:
+                self.chat.close()
             if self.inventory_screen.is_open:
                 self.inventory_screen.close()  # Puts back what the cursor holds
             self.network.next_move = 0.0  # Now
@@ -227,6 +234,7 @@ class Engine:
         self.inventory: Inventory = None
         self.scene: Scene = None
         self.inventory_screen: InventoryScreen = None
+        self.chat: Chat = None
         # These objects know each other, so Python doesn't delete them immediately. They
         # use a lot of memory: don't wait
         collect()
@@ -352,6 +360,9 @@ class Engine:
                 self.handle_game_event(e)
 
     def handle_game_event(self, e: event.Event) -> None:
+        if self.chat.is_open:
+            self.chat.handle_event(e)
+            return
         if e.type == KEYDOWN:
             if e.key == K_ESCAPE:
                 if self.inventory_screen.is_open:
@@ -375,6 +386,8 @@ class Engine:
                 self.inventory_screen.toggle()
             elif e.key == K_g and not self.inventory_screen.is_open:
                 self.inventory.throw_selected_item(bool(e.mod & KMOD_SHIFT))
+            elif e.key == K_RETURN and not self.inventory_screen.is_open:
+                self.chat.open()
             elif e.key == K_TAB:
                 self.scene.hud.show_players ^= True
             elif e.key == K_f:

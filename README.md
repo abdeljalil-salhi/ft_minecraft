@@ -116,6 +116,7 @@ with 0 the health goes down, until 1 heart. The cooked meat is much better than 
 | Wheel, 1 to 0 | Choose a voxel |
 | G | Throw the selected item |
 | C | Inventory and crafting |
+| Enter | Chat: write, then Enter to send |
 | Esc | Pause, settings |
 | Tab / F3 | Players / statistics |
 | P / O / T / H | Shadows / SSAO / textures / shading |
