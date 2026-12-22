@@ -312,6 +312,7 @@ class Renderer:
         self.context.disable(BLEND)
         scene.world.render()
         scene.entities.render()
+        scene.chest_lids.render()
 
         if self.options.ssao:
             self.render_ssao()

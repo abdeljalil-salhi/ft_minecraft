@@ -190,6 +190,16 @@ class Chests:
                 self.server.send_event("chest_close", player.id, player.position)
             player.chest = None
 
+    def get_open_positions(self) -> list[tuple]:
+        """The voxels of the chests that somebody is looking in: their lid is open."""
+        positions = {player.chest for player in self.server.players.values() if player.chest}
+        return [
+            part
+            for position in positions
+            if is_chest(self.world.get_voxel(*position))
+            for part in self.get_parts(position)
+        ]
+
     def click(self, player: "ServerPlayer", message: dict) -> None:
         """`slot` is None to put what is held anywhere in the chest."""
         (held,) = unpack(read_slots([message.get("held")]))

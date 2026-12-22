@@ -98,6 +98,20 @@ void unpack(uint packed_data)
 
 #include shapes.glsl
 
+// The chests that are open are drawn by objects/chest_lids.py. Positions from the camera
+uniform vec3 open_chests[16];
+uniform int open_chest_count;
+
+bool is_open_chest()
+{
+    vec3 corner = vec3((light >> 20u) & 1u, (light >> 21u) & 1u, (light >> 22u) & 1u);
+    vec3 position = (matrix_model * vec4(vec3(x, y, z) - corner, 1.0)).xyz;
+    for (int i = 0; i < open_chest_count; i++)
+        if (distance(position, open_chests[i]) < 0.1)
+            return true;
+    return false;
+}
+
 // Direction of each face
 const vec3 directions[6] = vec3[6](
     vec3(0, 1, 0), vec3(0, -1, 0), vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 0, -1), vec3(0, 0, 1)
@@ -163,4 +177,6 @@ void main()
     // Final position in clip space
     relative_position = (matrix_model * vec4(in_position, 1.0)).xyz;
     gl_Position = matrix_projection * matrix_view * vec4(relative_position, 1.0);
+    if (voxel_id >= CHEST_ID && voxel_id < WOOL_ID && is_open_chest())
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // Out of the screen
 }

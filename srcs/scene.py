@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from objects.hand import Hand
 from objects.hud import HUD
+from objects.chest_lids import ChestLids
 from objects.clouds import Clouds
 from objects.cracks import Cracks
 from objects.entities import Entities
@@ -36,6 +37,9 @@ class Scene:
         # On the voxel that is being dug
         self.cracks = Cracks(self.game)
 
+        # The chests that are open
+        self.chest_lids = ChestLids(self.game)
+
         # The time of the day, and the colors of everything
         self.sky = Sky(self.game)
 
@@ -65,6 +69,7 @@ class Scene:
         self.voxel_marker.update()  # Update voxel marker position/visibility
         self.entities.update()  # Update the animations
         self.hand.update()
+        self.chest_lids.update()
         self.clouds.update()  # Update clouds (e.g., animated movement)
 
     def render(self) -> None:

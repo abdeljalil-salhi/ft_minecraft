@@ -36,6 +36,10 @@ ARM = "arm"
 BOW = "bow"  # Without its string, that moves
 STRING = "string"
 FLYING_ARROW = "arrow"
+# An open chest, for each part (alone, or the left or right half of a large one)
+CHEST_BOXES = ("chest_box_0", "chest_box_1", "chest_box_2")
+CHEST_LIDS = ("chest_lid_0", "chest_lid_1", "chest_lid_2")
+LID_ROWS, BOX_ROWS = 6, 10  # Of the 16 rows of the images of a chest
 
 # For each axis: the 2 axes of its faces, and the side they are seen from
 FACE_AXES = ((2, 1, -1), (0, 2, -1), (0, 1, 1))
@@ -86,6 +90,10 @@ class ModelMesh:
             return self.build_image(create_icon(HELD_ARROW, 1))
         if model == STRING:
             return self.build_box((1, 1, 1), lambda *_: (236, 236, 236))
+        if model in CHEST_BOXES:
+            return self.build_chest(CHEST_BOXES.index(model), False)
+        if model in CHEST_LIDS:
+            return self.build_chest(CHEST_LIDS.index(model), True)
         if model in ITEM_IDS or model in (DOOR, BED):
             rows, colors = ITEM_ICONS[get_key(model)]
             return self.build_image(create_icon(rows, 1, colors))
@@ -155,6 +163,32 @@ class ModelMesh:
             return color if color.a else (30, 40, 24)  # Holes between the leaves
 
         return self.build_box((PIXELS,) * 3, get_color)
+
+    def build_chest(self, part: int, is_lid: bool) -> list:
+        """The box or the lid of a chest, with its front at +Z."""
+        # The same images as in `get_chest_tile` (see meshes/chunk_mesh_builder.py)
+        front, back, side, top = (
+            self.get_texture(CHEST + tile // 3, tile % 3)
+            for tile in ((1, 4, 5)[part], (3, 7, 6)[part], 3, (2, 8, 9)[part])
+        )
+        last = PIXELS - 1
+        # The inside has a border, but not between the 2 halves
+        left_border = 0 if part == 2 else 1
+        right_border = last if part == 1 else last - 1
+
+        def get_color(axis: int, axis_side: int, i: int, j: int) -> tuple:
+            if axis == 1:
+                if is_lid and axis_side == 1:
+                    return top.get_at((last - i, j))
+                is_inside = left_border <= i <= right_border and 1 <= j < last
+                return (34, 22, 12) if is_inside else (112, 78, 38)
+            y = (LID_ROWS - 1 if is_lid else last) - j
+            if axis == 0:
+                return side.get_at((i, y))
+            return front.get_at((i, y)) if axis_side == 1 else back.get_at((last - i, y))
+
+        rows = LID_ROWS if is_lid else BOX_ROWS
+        return self.build_box((PIXELS, rows, PIXELS), get_color)
 
     def build_arm(self) -> list:
         """The hand is at the bottom, and the sleeve covers the rest."""

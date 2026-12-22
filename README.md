@@ -102,7 +102,8 @@ with 0 the health goes down, until 1 heart. The cooked meat is much better than 
 - **Chest** (8 planks): right click on it to open it. Shift + click moves a stack between the
   inventory and the chest. 2 chests next to each other, with the same direction, become a
   large one: 54 slots instead of 27. What a chest contains falls on the ground when
-  it's destroyed. The houses of the villages have some, with a few items inside
+  it's destroyed. The houses of the villages have some, with a few items inside. Everybody sees its
+  lid open when a player looks inside
 - **Furnace** (8 cobblestones): melts the ores, cooks the meat, makes some stone from
   cobblestones and some coal from wood. It burns coal, wood, planks, sticks or saplings, and
   continues when nobody is there

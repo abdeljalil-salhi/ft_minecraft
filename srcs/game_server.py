@@ -1036,6 +1036,7 @@ class GameServer:
             "type": "state",
             "time": round(self.time, 6),
             "bad_weather": self.weather.is_bad,
+            "chests": self.chests.get_open_positions(),
             "players": [
                 [p.id, p.name, p.health]
                 + [round(axis, 3) for axis in p.position]
