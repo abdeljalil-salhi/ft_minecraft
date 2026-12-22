@@ -3,6 +3,7 @@ Draws the textures of the blocks: assets/textures.png
 
 Run it from the root of the project: python3 tools/make_textures.py
 Each row of the image is a block, with 3 squares: bottom, sides, top.
+The TNT was drawn by hand, and is never modified.
 """
 
 from math import hypot, sin
@@ -13,6 +14,7 @@ PATH = "assets/textures.png"
 PIXELS = 16  # Size of a texture, in "big" pixels
 SIZE = 128  # Size of a texture in the image
 
+atlas = image.load(PATH)
 rng = Random(42)  # Always the same textures
 
 
@@ -114,28 +116,10 @@ def wood(bark: tuple, marks: tuple, inside: tuple = (186, 146, 94)) -> list[Surf
     return [rings, side, rings]
 
 
-def explosive() -> list[Surface]:
-    """A red box, with yellow and black stripes around it and a fuse on the top."""
-    red, yellow, black = (178, 46, 40), (240, 196, 52), (38, 34, 34)
-    side = noisy(red, 8)
-    draw_border(side, (120, 28, 26))
-    for x in range(PIXELS):
-        for y in range(5, 11):
-            color = yellow if (x + y) % 8 < 4 else black
-            side.set_at((x, y), black if y in (5, 10) else color)
-    top = noisy(red, 8)
-    draw_border(top, (120, 28, 26))
-    for x in range(PIXELS):
-        for y in range(PIXELS):
-            distance = hypot(x - 7.5, y - 7.5)
-            if distance < 4.2:
-                top.set_at((x, y), black if distance > 2.8 else (92, 84, 78))
-    for x, y in ((7, 8), (8, 7), (9, 6), (10, 6), (11, 5), (12, 4)):
-        top.set_at((x, y), (226, 214, 184))
-    top.set_at((12, 3), yellow)
-    bottom = noisy(red, 8)
-    draw_border(bottom, (120, 28, 26))
-    return [bottom, side, top]
+def hand_drawn(row: int) -> list[Surface]:
+    """Keeps a block as it already is in the image."""
+    squares = [Rect(column * SIZE, row * SIZE, SIZE, SIZE) for column in range(3)]
+    return [atlas.subsurface(square) for square in squares]
 
 
 def planks(color: tuple) -> list[Surface]:
@@ -312,7 +296,7 @@ BLOCKS = [
     [noisy((240, 245, 252), 5)] * 3,  # Snow
     leaves((240, 164, 196)),  # Sakura leaves
     wood((104, 78, 50), (74, 54, 34)),
-    explosive(),  # TNT
+    hand_drawn(8),  # TNT
     planks((186, 142, 88)),
     ore(DIAMOND),  # Diamond ore
     leaves((92, 158, 58)),
