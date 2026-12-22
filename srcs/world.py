@@ -1,51 +1,272 @@
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING
-from numpy import empty
+from math import floor
+from numpy import ndarray, ones
 
-from objects.chunk import Chunk
+from meshes.chunk_mesh_builder import build_chunk_mesh
+from objects.chunk import Chunk, build_voxels
 from settings import (
-    CHUNK_VOLUME,
-    WORLD_AREA,
-    WORLD_DEPTH,
+    CHUNK_SIZE,
+    MAX_JOBS,
+    MAX_UPLOADS,
+    PADDED_SIZE,
+    RENDER_DISTANCE,
+    UNLOAD_DISTANCE,
+    WORKER_THREADS,
     WORLD_HEIGHT,
-    WORLD_VOLUME,
-    WORLD_WIDTH,
 )
 from srcs.voxel_handler import VoxelHandler
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
 
+# For each side of a chunk: which slice of the padded array (see `World.get_padded_voxels`)
+# has to be filled, and with which slice of the neighbor on that side
+PADDED_SLICES = {
+    -1: slice(0, 1),
+    0: slice(1, CHUNK_SIZE + 1),
+    1: slice(CHUNK_SIZE + 1, PADDED_SIZE),
+}
+NEIGHBOR_SLICES = {
+    -1: slice(CHUNK_SIZE - 1, CHUNK_SIZE),
+    0: slice(0, CHUNK_SIZE),
+    1: slice(0, 1),
+}
+SIDES = (-1, 0, 1)
+
 
 class World:
+    """
+    Loads the chunks around the player, and forgets the ones that are too far.
+
+    A chunk goes through these steps:
+        1. `load_chunks`   (main)    the chunk is created, without voxels
+        2. `build_voxels`  (worker)  its voxels are generated
+        3. `build_meshes`  (main)    its neighbors have voxels too, it can be meshed
+        4. `build_chunk_mesh` (worker) its vertices are built
+        5. `collect_jobs`  (main)    its vertices are sent to the GPU
+
+    The workers never read or modify a Chunk: they get a copy of what they need, and
+    return a new array. Only the main thread changes the world, so no lock is needed.
+    """
+
     def __init__(self, game: "Engine") -> None:
         self.game = game
-        self.chunks = [None for _ in range(WORLD_VOLUME)]
-        self.voxels = empty([WORLD_VOLUME, CHUNK_VOLUME], dtype="uint8")
+        self.chunks: dict[tuple, Chunk] = {}
 
-        self.build_chunks()
-        self.build_chunk_mesh()
+        # Voxels changed by the player: {chunk position: {voxel index: voxel id}}
+        # They are applied again when a forgotten chunk is generated again
+        self.edits: dict[tuple, dict[int, int]] = {}
+
+        self.workers = ThreadPoolExecutor(WORKER_THREADS)
+        self.voxel_jobs: dict[tuple, Future] = {}
+        self.mesh_jobs: dict[tuple, tuple[Future, int]] = {}  # With the chunk's version
+
+        self.center: tuple = None  # Chunk column where the player is
+        self.positions_to_load: list[tuple] = []  # Closest at the end
+        self.positions_to_mesh: list[tuple] = []  # Closest at the start
+
         self.voxel_handler = VoxelHandler(self)
+        self.load_spawn()
 
-    def build_chunks(self) -> None:
-        for x in range(WORLD_WIDTH):
-            for y in range(WORLD_HEIGHT):
-                for z in range(WORLD_DEPTH):
-                    chunk = Chunk(self, position=(x, y, z))
-
-                    chunk_index = x + WORLD_WIDTH * z + WORLD_AREA * y
-                    self.chunks[chunk_index] = chunk
-                    self.voxels[chunk_index] = chunk.build_voxels()
-
-                    # Save the pointer to voxels in the chunk
-                    chunk.voxels = self.voxels[chunk_index]
-
-    def build_chunk_mesh(self) -> None:
-        for chunk in self.chunks:
-            chunk.build_mesh()
+    def load_spawn(self) -> None:
+        """Waits for the chunks right around the player, before showing the game."""
+        self.update_center()
+        spawn = [
+            (x, y, z)
+            for x, y, z in self.positions_to_load
+            if abs(x - self.center[0]) <= 2 and abs(z - self.center[1]) <= 2
+        ]
+        while any(p not in self.chunks or self.chunks[p].needs_mesh for p in spawn):
+            # Wait for a job to finish instead of looping at full speed
+            for job in list(self.voxel_jobs.values())[:1]:
+                job.result()
+            self.stream()
 
     def update(self) -> None:
+        self.stream()
         self.voxel_handler.update()
 
+    def stream(self) -> None:
+        self.collect_jobs()
+        self.update_center()
+        self.build_meshes()
+        self.load_chunks()
+
+    def distance(self, position: tuple) -> int:
+        """Squared horizontal distance to the player, in chunks."""
+        return (position[0] - self.center[0]) ** 2 + (position[2] - self.center[1]) ** 2
+
+    def update_center(self) -> None:
+        """When the player enters another chunk, updates what to load and unload."""
+        player = self.game.player.position
+        center = (floor(player.x / CHUNK_SIZE), floor(player.z / CHUNK_SIZE))
+        if center == self.center:
+            return
+        self.center = center
+
+        for position in list(self.chunks):
+            if self.distance(position) > UNLOAD_DISTANCE**2:
+                self.unload_chunk(position)
+
+        # A bit more than visible: a chunk needs all its neighbors to be meshed
+        radius = RENDER_DISTANCE + 2
+        self.positions_to_load = [
+            (center[0] + x, y, center[1] + z)
+            for x in range(-radius, radius + 1)
+            for z in range(-radius, radius + 1)
+            for y in range(WORLD_HEIGHT)
+            if x * x + z * z <= radius * radius
+            and (center[0] + x, y, center[1] + z) not in self.chunks
+        ]
+        self.positions_to_load.sort(key=self.distance, reverse=True)
+        self.update_positions_to_mesh()
+
+    def update_positions_to_mesh(self) -> None:
+        self.positions_to_mesh = [
+            position
+            for position, chunk in self.chunks.items()
+            if chunk.needs_mesh and self.distance(position) <= RENDER_DISTANCE**2
+        ]
+        self.positions_to_mesh.sort(key=self.distance)
+
+    def load_chunks(self) -> None:
+        """Asks the workers to generate the closest missing chunks."""
+        while (
+            self.positions_to_load
+            and len(self.voxel_jobs) + len(self.mesh_jobs) < MAX_JOBS
+        ):
+            position = self.positions_to_load.pop()
+            self.chunks[position] = Chunk(self, position)
+            self.voxel_jobs[position] = self.workers.submit(build_voxels, position)
+
+    def unload_chunk(self, position: tuple) -> None:
+        self.chunks.pop(position).mesh.release()
+        # The jobs still running for this chunk are useless now
+        for jobs in (self.voxel_jobs, self.mesh_jobs):
+            jobs.pop(position, None)
+
+    def build_meshes(self) -> None:
+        """Asks the workers to mesh the closest chunks whose neighbors are generated."""
+        waiting = []
+        for position in self.positions_to_mesh:
+            if len(self.mesh_jobs) >= MAX_JOBS or not self.has_neighbors(position):
+                waiting.append(position)
+                continue
+
+            chunk = self.chunks[position]
+            chunk.needs_mesh = False
+            if not chunk.is_empty:
+                job = self.workers.submit(
+                    build_chunk_mesh, self.get_padded_voxels(position)
+                )
+                self.mesh_jobs[position] = (job, chunk.version)
+        self.positions_to_mesh = waiting
+
+    def collect_jobs(self) -> None:
+        """Gets the results of the jobs that are done."""
+        for position, job in list(self.voxel_jobs.items()):
+            if not job.done():
+                continue
+            del self.voxel_jobs[position]
+
+            chunk = self.chunks[position]
+            chunk.voxels = job.result()
+            for index, voxel_id in self.edits.get(position, {}).items():
+                chunk.voxels[index] = voxel_id
+            chunk.is_empty = not chunk.voxels.any()
+
+            if self.distance(position) <= RENDER_DISTANCE**2:
+                self.positions_to_mesh.append(position)
+
+        uploads = 0
+        for position, (job, version) in list(self.mesh_jobs.items()):
+            if uploads >= MAX_UPLOADS:
+                break
+            if not job.done():
+                continue
+            del self.mesh_jobs[position]
+
+            # If the version is different, the player modified the chunk in the
+            # meantime: it already has a more recent mesh
+            chunk = self.chunks[position]
+            if chunk.version == version:
+                chunk.mesh.upload(job.result())
+                uploads += 1
+
+    def has_neighbors(self, position: tuple) -> bool:
+        """Checks if the voxels of the chunk and of all the ones around are generated."""
+        x, y, z = position
+        for dx in SIDES:
+            for dz in SIDES:
+                for cy in range(max(y - 1, 0), min(y + 2, WORLD_HEIGHT)):
+                    chunk = self.chunks.get((x + dx, cy, z + dz))
+                    if chunk is None or chunk.voxels is None:
+                        return False
+        return True
+
+    def get_padded_voxels(self, position: tuple) -> ndarray:
+        """
+        Copies the voxels of a chunk in a 3D array [y, z, x], with a border of 1 voxel
+        taken from the 26 chunks around it.
+        """
+        # Filled with 1 (solid): what is missing, like under the world, hides the faces
+        padded = ones((PADDED_SIZE, PADDED_SIZE, PADDED_SIZE), dtype="uint8")
+        x, y, z = position
+
+        for dy in SIDES:
+            for dz in SIDES:
+                for dx in SIDES:
+                    target = (PADDED_SLICES[dy], PADDED_SLICES[dz], PADDED_SLICES[dx])
+                    if y + dy >= WORLD_HEIGHT:
+                        padded[target] = 0  # Only air above the world
+                        continue
+
+                    chunk = self.chunks.get((x + dx, y + dy, z + dz))
+                    if chunk is None or chunk.voxels is None:
+                        continue
+                    voxels = chunk.voxels.reshape(CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE)
+                    padded[target] = voxels[
+                        NEIGHBOR_SLICES[dy], NEIGHBOR_SLICES[dz], NEIGHBOR_SLICES[dx]
+                    ]
+        return padded
+
+    def set_voxel(self, voxel_world_position: tuple, voxel_id: int) -> None:
+        """Changes a voxel, and updates the meshes immediately."""
+        wx, wy, wz = voxel_world_position
+        position = (wx // CHUNK_SIZE, wy // CHUNK_SIZE, wz // CHUNK_SIZE)
+        lx, ly, lz = wx % CHUNK_SIZE, wy % CHUNK_SIZE, wz % CHUNK_SIZE
+        index = lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly
+
+        chunk = self.chunks[position]
+        chunk.voxels[index] = voxel_id
+        chunk.is_empty = False
+        self.edits.setdefault(position, {})[index] = voxel_id
+
+        # A voxel changes the faces and the AO of the 26 voxels around it. They are all
+        # in the same chunk, unless the voxel is on a border
+        to_rebuild = {
+            (
+                (wx + dx) // CHUNK_SIZE,
+                (wy + dy) // CHUNK_SIZE,
+                (wz + dz) // CHUNK_SIZE,
+            )
+            for dx in SIDES
+            for dy in SIDES
+            for dz in SIDES
+        }
+        for position in to_rebuild:
+            chunk = self.chunks.get(position)
+            # The chunks not meshed yet will use the new voxel anyway
+            if chunk is None or chunk.voxels is None or chunk.needs_mesh:
+                continue
+            chunk.version += 1
+            chunk.mesh.upload(build_chunk_mesh(self.get_padded_voxels(position)))
+
     def render(self) -> None:
-        for chunk in self.chunks:
+        for chunk in self.chunks.values():
             chunk.render()
+
+    def stop(self) -> None:
+        """Stops the workers when the game is closed."""
+        self.workers.shutdown(cancel_futures=True)

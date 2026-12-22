@@ -15,6 +15,8 @@ uniform sampler2DArray unit_texture_array;
 uniform vec3 skybox_color;
 // Water line height for water effect
 uniform float water_line;
+// Distance where the chunks stop being loaded, hidden by the fog
+uniform float render_distance;
 
 // Flag to enable/disable texture mapping
 uniform bool textures_enabled;
@@ -65,7 +67,10 @@ void main()
 
     // Apply fog effect based on distance from camera
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;
-    texture_color = mix(texture_color, skybox_color, (1.0 - exp2(-0.00001 * fog_distance * fog_distance)));
+    // The power of 4 keeps the fog light nearby, and makes it thick only near the edge
+    float fog = 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0));
+    // The sky color is in sRGB, it has to be linear like the texture color
+    texture_color = mix(texture_color, pow(skybox_color, gamma), fog);
 
     // Convert back to sRGB space (linear to sRGB)
     texture_color = pow(texture_color, inv_gamma);

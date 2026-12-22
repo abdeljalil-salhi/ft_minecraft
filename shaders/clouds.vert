@@ -6,23 +6,19 @@ layout (location = 0) in vec3 in_position;
 // Uniforms (passed in from the CPU side)
 uniform mat4 matrix_projection;        // Projection matrix (camera lens)
 uniform mat4 matrix_view;              // View matrix (camera position and rotation)
-uniform int center;                    // Center of cloud movement (usually the world center)
-uniform float unit_time;               // Game time, used to animate clouds
+uniform vec2 origin;                   // Cell of the first corner of the cloud square
+uniform float drift;                   // Distance the clouds have moved since the start
 uniform float cloud_scale;             // Scale factor for cloud size/spacing
 
 void main(void)
 {
     vec3 position = vec3(in_position);
 
-    // Scale the XZ plane of the cloud position around the center
-    // This controls the size and spacing of clouds
-    position.xz -= center;         // Move to origin
-    position.xz *= cloud_scale;    // Scale
-    position.xz += center;         // Move back to original center
+    // From cloud cells to world position
+    position.xz = (position.xz + origin) * cloud_scale;
 
-    // Animate cloud position to simulate drifting over time
-    float time = 300 * sin(0.01 * unit_time);  // Oscillate position with time
-    position.xz += time;                       // Offset position based on time
+    // The wind blows along X
+    position.x += drift;
 
     // Final position in clip space (applies camera projection)
     gl_Position = matrix_projection * matrix_view * vec4(position, 1.0);

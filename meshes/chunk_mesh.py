@@ -1,33 +1,41 @@
 from typing import TYPE_CHECKING
+from numpy import ndarray
 
 from meshes.base_mesh import BaseMesh
-from meshes.chunk_mesh_builder import build_chunk_mesh
 
 if TYPE_CHECKING:
-    from objects.chunk import Chunk
+    from srcs.engine import Engine
 
 
 class ChunkMesh(BaseMesh):
-    def __init__(self, chunk: "Chunk") -> None:
+    """
+    The GPU side of a chunk. The vertices are built by `build_chunk_mesh`, usually in
+    a worker thread, then sent to the GPU with `upload` by the main thread: OpenGL can
+    only be used from the thread that created its context.
+    """
+
+    def __init__(self, game: "Engine") -> None:
         super().__init__()
-        self.game = chunk.game
-        self.chunk = chunk
-        self.context = self.game.context
-        self.shader = self.game.shader.chunk
+        self.context = game.context
+        self.shader = game.shader.chunk
 
         self.vbo_format = "1u4"
-        self.format_size = sum(int(fmt[:1]) for fmt in self.vbo_format.split())
         self.attrs = ("packed_data",)
-        self.vao = self.get_vao()
+        self.vbo = None
 
-    def rebuild(self) -> None:
-        self.vao = self.get_vao()
-
-    def get_vertex_data(self):
-        mesh = build_chunk_mesh(
-            self.chunk.voxels,
-            self.format_size,
-            self.chunk.position,
-            self.chunk.world.voxels,
+    def upload(self, vertex_data: ndarray) -> None:
+        """Replaces the mesh by the given vertices."""
+        self.release()
+        if len(vertex_data) == 0:
+            return  # Nothing visible, and OpenGL doesn't accept empty buffers
+        self.vbo = self.context.buffer(vertex_data)
+        self.vao = self.context.vertex_array(
+            self.shader, [(self.vbo, self.vbo_format, *self.attrs)], skip_errors=True
         )
-        return mesh
+
+    def release(self) -> None:
+        """Frees the GPU memory."""
+        if self.vao is not None:
+            self.vao.release()
+            self.vbo.release()
+            self.vao = self.vbo = None

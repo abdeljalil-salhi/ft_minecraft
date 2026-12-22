@@ -1,7 +1,7 @@
 from enum import Enum
 from glm import vec3
 
-from settings import CHUNK_SIZE, WORLD_HEIGHT, WORLD_WIDTH
+from settings import CHUNK_SIZE, WORLD_HEIGHT
 
 
 # Color constants
@@ -53,13 +53,16 @@ BEEHIVE_PROBABILITY = 0.03
 
 # Water settings
 WATER_LINE = 5.8
-WATER_AREA = 5 * CHUNK_SIZE * WORLD_WIDTH
+WATER_AREA = 24000  # Side of the water square, always centered on the player
 
 
 # Cloud settings
 CLOUD_COLOR = vec3(1.0, 1.0, 1.0)
 CLOUD_SCALE = 25
 CLOUD_HEIGHT = WORLD_HEIGHT * CHUNK_SIZE * 2
+CLOUD_SPEED = 3.0  # In voxels per second
+CLOUD_AREA = 192  # Side of the cloud square around the player, in cloud cells
+CLOUD_MARGIN = 16  # Cells the player can cross before the clouds are rebuilt
 
 # Cluster parameters
 CLUSTER_FREQUENCY = 0.05  # Frequency changes every 50 voxels (higher = more frequent)

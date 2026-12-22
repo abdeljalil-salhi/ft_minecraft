@@ -30,13 +30,18 @@ CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE
 CHUNK_VOLUME = CHUNK_SIZE * CHUNK_AREA
 CHUNK_SPHERE_RADIUS = H_CHUNK_SIZE * sqrt(3.0)
 
-WORLD_WIDTH, WORLD_HEIGHT = 100, 2
-WORLD_DEPTH = WORLD_WIDTH
-WORLD_AREA = WORLD_WIDTH * WORLD_DEPTH
-WORLD_VOLUME = WORLD_HEIGHT * WORLD_AREA
+PADDED_SIZE = CHUNK_SIZE + 2  # A chunk with a border of 1 voxel on each side
 
-CENTER_XZ = WORLD_WIDTH * H_CHUNK_SIZE
+WORLD_HEIGHT = 2  # In chunks. The world has no limits on X and Z
 CENTER_Y = WORLD_HEIGHT * H_CHUNK_SIZE
+
+
+# STREAMING SETTINGS
+RENDER_DISTANCE = 10  # In chunks: how far chunks are visible around the player
+UNLOAD_DISTANCE = RENDER_DISTANCE + 3  # Further than that, chunks are forgotten
+WORKER_THREADS = 2
+MAX_JOBS = 8  # Jobs given to the workers at once (more = less reactive to movement)
+MAX_UPLOADS = 4  # Meshes sent to the GPU per frame (more = faster loading, less smooth)
 
 
 # PLAYER SETTINGS
@@ -45,7 +50,7 @@ PLAYER_HEIGHT = 1.8
 PLAYER_DEPTH = 0.6
 PLAYER_SPEED = 0.02
 PLAYER_ROTATION_SPEED = 0.003
-PLAYER_POSITION = vec3(CENTER_XZ, WORLD_HEIGHT * CHUNK_SIZE, CENTER_XZ)
+PLAYER_POSITION = vec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
 
 MOUSE_SENSITIVITY = 0.002
 EYE_HEIGHT = 1.6

@@ -178,6 +178,7 @@ class Engine:
             self.update()
             self.render()
             self.mixer.play_soundtrack()
+        self.scene.world.stop()
         show_cursor()
         quit()
         exit()

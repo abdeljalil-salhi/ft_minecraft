@@ -1,10 +1,11 @@
 from typing import TYPE_CHECKING
+from glm import vec3
+from math import floor
 from numba import njit
 from numpy import empty, ndarray, zeros
 
 from meshes.base_mesh import BaseMesh
-from objects.texturing import CLOUD_HEIGHT
-from settings import CHUNK_AREA, CHUNK_SIZE, WORLD_AREA, WORLD_DEPTH, WORLD_WIDTH
+from objects.texturing import CLOUD_AREA, CLOUD_HEIGHT, CLOUD_MARGIN, CLOUD_SCALE
 from srcs.noise import noise2
 
 if TYPE_CHECKING:
@@ -14,6 +15,10 @@ if TYPE_CHECKING:
 class CloudMesh(BaseMesh):
     """
     A class responsible for generating and rendering a mesh of clouds in the sky.
+
+    The clouds are endless: only a square of CLOUD_AREA cells around the player exists,
+    and it's rebuilt when the player gets too far from its center. The noise depends on
+    the position of the cells, so the clouds stay the same when it happens.
     """
 
     def __init__(self, game: "Engine") -> None:
@@ -23,7 +28,21 @@ class CloudMesh(BaseMesh):
         self.shader = self.game.shader.clouds
         self.vbo_format = "3u2"
         self.attrs = ("in_position",)
-        self.vao = self.get_vao()
+        self.origin: tuple = None  # Cell of the first corner of the square
+
+    def follow(self, position: vec3, drift: float) -> None:
+        """Rebuilds the clouds around the player if they moved too far away."""
+        x = floor((position.x - drift) / CLOUD_SCALE) - CLOUD_AREA // 2
+        z = floor(position.z / CLOUD_SCALE) - CLOUD_AREA // 2
+
+        if (
+            self.origin is None
+            or abs(x - self.origin[0]) > CLOUD_MARGIN
+            or abs(z - self.origin[1]) > CLOUD_MARGIN
+        ):
+            self.origin = (x, z)
+            self.shader["origin"] = self.origin
+            self.vao = self.get_vao()
 
     def get_vertex_data(self) -> ndarray:
         """
@@ -33,17 +52,17 @@ class CloudMesh(BaseMesh):
             ndarray: A 1D array of vertex data representing the cloud mesh.
         """
         # Create an array to store whether a cloud exists at each block
-        cloud_data = zeros(WORLD_AREA * CHUNK_SIZE**2, dtype="uint8")
+        cloud_data = zeros(CLOUD_AREA**2, dtype="uint8")
 
         # Fill this array using noise to simulate cloud coverage
-        self.generate_clouds(cloud_data)
+        self.generate_clouds(cloud_data, *self.origin)
 
         # Convert cloud data into vertex data (mesh)
         return self.build_mesh(cloud_data)
 
     @staticmethod
     @njit
-    def generate_clouds(cloud_data: ndarray) -> None:
+    def generate_clouds(cloud_data: ndarray, origin_x: int, origin_z: int) -> None:
         """
         @staticmethod @njit
 
@@ -52,15 +71,14 @@ class CloudMesh(BaseMesh):
 
         Args:
             cloud_data (ndarray): An array to fill with cloud presence (1 for cloud, 0 for no cloud).
+            origin_x, origin_z (int): Cell of the first corner of the square.
         """
-        for x in range(WORLD_WIDTH * CHUNK_SIZE):
-            for z in range(WORLD_DEPTH * CHUNK_SIZE):
+        for x in range(CLOUD_AREA):
+            for z in range(CLOUD_AREA):
                 # Skip this spot if noise is below a certain threshold (less likely to have clouds)
-                if noise2(0.13 * x, 0.13 * z) < 0.2:
+                if noise2(0.13 * (origin_x + x), 0.13 * (origin_z + z)) < 0.2:
                     continue
-                cloud_data[x + WORLD_WIDTH * CHUNK_SIZE * z] = (
-                    1  # Mark this block for cloud
-                )
+                cloud_data[x + CLOUD_AREA * z] = 1  # Mark this block for cloud
 
     @staticmethod
     @njit
@@ -78,11 +96,11 @@ class CloudMesh(BaseMesh):
             ndarray: A filled 1D array of vertex data representing the cloud mesh.
         """
         # Preallocate space for the mesh (max size)
-        mesh = empty(WORLD_AREA * CHUNK_AREA * 6 * 3, dtype="uint16")
+        mesh = empty(CLOUD_AREA**2 * 6 * 3, dtype="uint16")
         index = 0  # Current write position in the mesh array
 
-        width = WORLD_WIDTH * CHUNK_SIZE
-        depth = WORLD_DEPTH * CHUNK_SIZE
+        width = CLOUD_AREA
+        depth = CLOUD_AREA
         y = CLOUD_HEIGHT  # All clouds are rendered at the same Y height
 
         visited = set()  # Keep track of already processed cloud blocks
@@ -135,4 +153,4 @@ class CloudMesh(BaseMesh):
                         index += 1
 
         # Return only the filled part of the mesh array
-        return mesh[: index + 1]
+        return mesh[:index]

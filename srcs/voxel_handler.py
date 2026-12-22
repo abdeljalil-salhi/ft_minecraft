@@ -2,17 +2,12 @@ from typing import TYPE_CHECKING
 
 from glm import floor, fract, ivec3, sign, vec3
 
-from meshes.chunk_mesh_builder import get_chunk_index
 from objects.chunk import Chunk
 from settings import (
     CHUNK_AREA,
     CHUNK_SIZE,
     EYE_HEIGHT,
     MAX_RAY_DISTANCE,
-    WORLD_AREA,
-    WORLD_DEPTH,
-    WORLD_HEIGHT,
-    WORLD_WIDTH,
 )
 
 
@@ -23,6 +18,7 @@ if TYPE_CHECKING:
 class VoxelHandler:
     def __init__(self, world: "World") -> None:
         self.game = world.game
+        self.world = world
         self.chunks = world.chunks
         self.inventory = self.game.inventory
 
@@ -106,57 +102,22 @@ class VoxelHandler:
 
         return False
 
-    def rebuild_adjacent_chunk(self, adjacent_voxel_position) -> None:
-        index = get_chunk_index(adjacent_voxel_position)
-        if index != -1:
-            self.chunks[index].mesh.rebuild()
-
-    def rebuild_adjacent_chunks(self) -> None:
-        lx, ly, lz = self.voxel_local_position
-        wx, wy, wz = self.voxel_world_position
-
-        if lx == 0:
-            self.rebuild_adjacent_chunk((wx - 1, wy, wz))
-        elif lx == CHUNK_SIZE - 1:
-            self.rebuild_adjacent_chunk((wx + 1, wy, wz))
-        if ly == 0:
-            self.rebuild_adjacent_chunk((wx, wy - 1, wz))
-        elif ly == CHUNK_SIZE - 1:
-            self.rebuild_adjacent_chunk((wx, wy + 1, wz))
-        if lz == 0:
-            self.rebuild_adjacent_chunk((wx, wy, wz - 1))
-        elif lz == CHUNK_SIZE - 1:
-            self.rebuild_adjacent_chunk((wx, wy, wz + 1))
-
     def add_voxel(self) -> None:
         if self.voxel_id:
-            voxel_id, voxel_index, _, chunk = self.get_voxel_id(
-                self.voxel_world_position + self.voxel_normal
-            )
+            position = self.voxel_world_position + self.voxel_normal
+            voxel_id, _, _, chunk = self.get_voxel_id(position)
 
             # No chunk means that the position is outside of the world
-            if chunk is None:
+            if chunk is None or voxel_id or self.new_voxel_id == 0:
                 return
 
-            if not voxel_id:
-                if self.new_voxel_id == 0:
-                    return
-                self.game.mixer.put_sound.play()
-
-                chunk.voxels[voxel_index] = self.new_voxel_id
-                chunk.mesh.rebuild()
-
-                if chunk.is_empty:
-                    chunk.is_empty = False
+            self.game.mixer.put_sound.play()
+            self.world.set_voxel(tuple(position), self.new_voxel_id)
 
     def remove_voxel(self) -> None:
         if self.voxel_id:
             self.game.mixer.harvest_sound.play()
-
-            self.chunk.voxels[self.voxel_index] = 0
-
-            self.chunk.mesh.rebuild()
-            self.rebuild_adjacent_chunks()
+            self.world.set_voxel(tuple(self.voxel_world_position), 0)
 
     def get_voxel_id(self, voxel_world_position: ivec3) -> tuple:
         """
@@ -164,14 +125,14 @@ class VoxelHandler:
 
         Returns:
             tuple: (voxel_id, voxel_index, voxel_local_position, chunk),
-                   or (0, None, None, None) if the position is outside of the world.
+                   or (0, None, None, None) if the position is outside of the world,
+                   or in a chunk that is not loaded yet.
         """
         # // rounds down (-1 // 48 = -1), while / on an ivec3 rounds towards zero
         # (-1 / 48 = 0) and would point to the wrong chunk
-        cx, cy, cz = chunk_position = voxel_world_position // CHUNK_SIZE
-        if 0 <= cx < WORLD_WIDTH and 0 <= cy < WORLD_HEIGHT and 0 <= cz < WORLD_DEPTH:
-            chunk_index = cx + WORLD_WIDTH * cz + WORLD_AREA * cy
-            chunk = self.chunks[chunk_index]
+        chunk_position = voxel_world_position // CHUNK_SIZE
+        chunk = self.chunks.get(tuple(chunk_position))
+        if chunk is not None and chunk.voxels is not None:
             lx, ly, lz = voxel_local_position = (
                 voxel_world_position - chunk_position * CHUNK_SIZE
             )

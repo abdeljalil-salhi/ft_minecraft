@@ -1,24 +1,14 @@
-from numba import njit, uint8
+from numba import njit
 from glm import vec3
 from numpy import empty, ndarray
 
-from settings import (
-    CHUNK_AREA,
-    CHUNK_SIZE,
-    CHUNK_VOLUME,
-    WORLD_AREA,
-    WORLD_DEPTH,
-    WORLD_HEIGHT,
-    WORLD_WIDTH,
-)
+from settings import CHUNK_SIZE, CHUNK_VOLUME, PADDED_SIZE
 
 
 @njit
-def get_ao(
-    local_position: vec3, world_position: vec3, world_voxels: ndarray, plane: str
-) -> tuple:
+def get_ao(local_position: vec3, voxels: ndarray, plane: str) -> tuple:
     """
-    Calculates the ambient occlusion (AO) values for a voxel based on its local and world positions.
+    Calculates the ambient occlusion (AO) values for a voxel based on its position.
 
     NOTE:
     This function samples the 8 surrounding voxels of a face based on its plane ("X", "Y", or "Z"),
@@ -27,59 +17,47 @@ def get_ao(
 
     Args:
         local_position (vec3): 3D position of the voxel in the chunk
-        world_position (vec3): 3D position of the voxel in the world
-        world_voxels (ndarray): 3D array of voxel data for the entire world
+        voxels (ndarray): Voxels of the chunk with their border (see `build_chunk_mesh`)
         plane (str): The plane of the face ("X", "Y", or "Z")
 
     Returns:
         tuple: Four values representing the ambient occlusion for each corner of the face.
     """
     x, y, z = local_position
-    wx, wy, wz = world_position
 
     # Determine which set of adjacent voxels to check based on the face's orientation (plane)
     if plane == "Y":
         # AO on horizontal (top/bottom) face — we scan around the XZ plane
-        a = is_void((x, y, z - 1), (wx, wy, wz - 1), world_voxels)  # Behind
-        b = is_void((x - 1, y, z - 1), (wx - 1, wy, wz - 1), world_voxels)  # Back-left
-        c = is_void((x - 1, y, z), (wx - 1, wy, wz), world_voxels)  # Left
-        d = is_void((x - 1, y, z + 1), (wx - 1, wy, wz + 1), world_voxels)  # Front-left
-        e = is_void((x, y, z + 1), (wx, wy, wz + 1), world_voxels)  # Front
-        f = is_void(
-            (x + 1, y, z + 1), (wx + 1, wy, wz + 1), world_voxels
-        )  # Front-right
-        g = is_void((x + 1, y, z), (wx + 1, wy, wz), world_voxels)  # Right
-        h = is_void((x + 1, y, z - 1), (wx + 1, wy, wz - 1), world_voxels)  # Back-right
+        a = is_void((x, y, z - 1), voxels)  # Behind
+        b = is_void((x - 1, y, z - 1), voxels)  # Back-left
+        c = is_void((x - 1, y, z), voxels)  # Left
+        d = is_void((x - 1, y, z + 1), voxels)  # Front-left
+        e = is_void((x, y, z + 1), voxels)  # Front
+        f = is_void((x + 1, y, z + 1), voxels)  # Front-right
+        g = is_void((x + 1, y, z), voxels)  # Right
+        h = is_void((x + 1, y, z - 1), voxels)  # Back-right
 
     elif plane == "X":
         # AO on vertical X face — we scan around the YZ plane
-        a = is_void((x, y, z - 1), (wx, wy, wz - 1), world_voxels)  # Behind
-        b = is_void(
-            (x, y - 1, z - 1), (wx, wy - 1, wz - 1), world_voxels
-        )  # Bottom-back
-        c = is_void((x, y - 1, z), (wx, wy - 1, wz), world_voxels)  # Bottom
-        d = is_void(
-            (x, y - 1, z + 1), (wx, wy - 1, wz + 1), world_voxels
-        )  # Bottom-front
-        e = is_void((x, y, z + 1), (wx, wy, wz + 1), world_voxels)  # Front
-        f = is_void((x, y + 1, z + 1), (wx, wy + 1, wz + 1), world_voxels)  # Top-front
-        g = is_void((x, y + 1, z), (wx, wy + 1, wz), world_voxels)  # Top
-        h = is_void((x, y + 1, z - 1), (wx, wy + 1, wz - 1), world_voxels)  # Top-back
+        a = is_void((x, y, z - 1), voxels)  # Behind
+        b = is_void((x, y - 1, z - 1), voxels)  # Bottom-back
+        c = is_void((x, y - 1, z), voxels)  # Bottom
+        d = is_void((x, y - 1, z + 1), voxels)  # Bottom-front
+        e = is_void((x, y, z + 1), voxels)  # Front
+        f = is_void((x, y + 1, z + 1), voxels)  # Top-front
+        g = is_void((x, y + 1, z), voxels)  # Top
+        h = is_void((x, y + 1, z - 1), voxels)  # Top-back
 
     elif plane == "Z":
         # AO on vertical Z face — we scan around the XY plane
-        a = is_void((x - 1, y, z), (wx - 1, wy, wz), world_voxels)  # Left
-        b = is_void(
-            (x - 1, y - 1, z), (wx - 1, wy - 1, wz), world_voxels
-        )  # Bottom-left
-        c = is_void((x, y - 1, z), (wx, wy - 1, wz), world_voxels)  # Bottom
-        d = is_void(
-            (x + 1, y - 1, z), (wx + 1, wy - 1, wz), world_voxels
-        )  # Bottom-right
-        e = is_void((x + 1, y, z), (wx + 1, wy, wz), world_voxels)  # Right
-        f = is_void((x + 1, y + 1, z), (wx + 1, wy + 1, wz), world_voxels)  # Top-right
-        g = is_void((x, y + 1, z), (wx, wy + 1, wz), world_voxels)  # Top
-        h = is_void((x - 1, y + 1, z), (wx - 1, wy + 1, wz), world_voxels)  # Top-left
+        a = is_void((x - 1, y, z), voxels)  # Left
+        b = is_void((x - 1, y - 1, z), voxels)  # Bottom-left
+        c = is_void((x, y - 1, z), voxels)  # Bottom
+        d = is_void((x + 1, y - 1, z), voxels)  # Bottom-right
+        e = is_void((x + 1, y, z), voxels)  # Right
+        f = is_void((x + 1, y + 1, z), voxels)  # Top-right
+        g = is_void((x, y + 1, z), voxels)  # Top
+        h = is_void((x - 1, y + 1, z), voxels)  # Top-left
 
     # FINALLY we have how much ambient occlusion should be applied
     return (a + b + c), (g + h + a), (e + f + g), (c + d + e)
@@ -141,52 +119,22 @@ def pack_data(
 
 
 @njit
-def get_chunk_index(world_voxel_position: vec3) -> int:
-    """Converts world voxel position to its corresponding chunk index in the `world_voxels` array
+def is_void(local_position: tuple, voxels: ndarray) -> bool:
+    """
+    Checks if the voxel at the given position is empty (or "air")
 
     Args:
-        world_voxel_position (vec3): 3D position of the voxel in the world
-
-    Returns:
-        int: chunk index in the `world_voxels` array
-    """
-    wx, wy, wz = world_voxel_position
-    cx = wx // CHUNK_SIZE
-    cy = wy // CHUNK_SIZE
-    cz = wz // CHUNK_SIZE
-
-    if not (0 <= cx < WORLD_WIDTH and 0 <= cy < WORLD_HEIGHT and 0 <= cz < WORLD_DEPTH):
-        return -1
-
-    return cx + WORLD_WIDTH * cz + WORLD_AREA * cy
-
-
-@njit
-def is_void(
-    local_voxel_position: vec3, world_voxel_position: vec3, world_voxels: ndarray
-) -> bool:
-    """
-    Checks if the voxel at the given world position is empty (or "air")
-
-    Args:
-        local_voxel_position (vec3): 3D position of the voxel in the chunk
-        world_voxel_position (vec3): 3D position of the voxel in the world
-        world_voxels (ndarray): 3D array of voxel data for the entire world
+        local_position (tuple): 3D position in the chunk, from -1 to CHUNK_SIZE:
+                                -1 and CHUNK_SIZE are voxels of the neighboring chunks
+        voxels (ndarray): Voxels of the chunk with their border (see `build_chunk_mesh`)
 
     Returns:
         bool: True if the voxel is empty, False otherwise
     """
-    chunk_index = get_chunk_index(world_voxel_position)
-    if chunk_index == -1:
-        return False  # Out of bounds
+    x, y, z = local_position
 
-    chunk_voxels = world_voxels[chunk_index]
-    x, y, z = local_voxel_position
-
-    # Check if the voxel is out of bounds
-    return not chunk_voxels[
-        x % CHUNK_SIZE + z % CHUNK_SIZE * CHUNK_SIZE + y % CHUNK_SIZE * CHUNK_AREA
-    ]
+    # + 1 because of the border
+    return voxels[y + 1, z + 1, x + 1] == 0
 
 
 @njit
@@ -207,24 +155,19 @@ def add_data(vertex_data: ndarray, index: int, *vertices: tuple) -> int:
     return index
 
 
-@njit
-def build_chunk_mesh(
-    chunk_voxels: ndarray,
-    format_size: int,
-    chunk_position: tuple,
-    world_voxels: ndarray,
-) -> ndarray:
+# nogil: lets the other threads run during this function (it's called by the workers)
+@njit(nogil=True)
+def build_chunk_mesh(voxels: ndarray) -> ndarray:
     """
     Builds vertex data for a chunk mesh.
 
     Each face is made of 2 triangles (6 vertices).
-    Each vertex has 5 bytes: x, y, z, voxel_id, face_id.
+    Each vertex is a single 32-bit integer (see `pack_data`).
 
     Args:
-        chunk_voxels (ndarray): 3D array of voxel data for the chunk
-        format_size (int): size of the vertex format
-        chunk_position (tuple): position of the chunk in the world
-        world_voxels (ndarray): 3D array of voxel data for the entire world
+        voxels (ndarray): 3D array [y, z, x] of the chunk's voxels, with a border of
+                          1 voxel copied from the neighboring chunks. The border is
+                          needed to hide the faces and compute the AO between chunks
 
     Returns:
         ndarray: vertex data for the chunk mesh
@@ -233,21 +176,15 @@ def build_chunk_mesh(
     # and each face is built from 2 triangles with 3 vertices each,
     # so 3 * 2 * 3 = 18 vertices per voxel.
     # Allocate a large enough buffer to hold the maximum number of vertices (overestimation)
-    vertex_data = empty(CHUNK_VOLUME * 18 * format_size, dtype="uint32")
+    vertex_data = empty(CHUNK_VOLUME * 18, dtype="uint32")
     index = 0
 
     for x in range(CHUNK_SIZE):
         for y in range(CHUNK_SIZE):
             for z in range(CHUNK_SIZE):
-                voxel_id = chunk_voxels[x + CHUNK_SIZE * z + CHUNK_AREA * y]
+                voxel_id = voxels[y + 1, z + 1, x + 1]
                 if not voxel_id:
                     continue  # Skip empty voxels
-
-                # Calculate the world position of the voxel
-                cx, cy, cz = chunk_position
-                wx = x + cx * CHUNK_SIZE
-                wy = y + cy * CHUNK_SIZE
-                wz = z + cz * CHUNK_SIZE
 
                 # Check and add mesh data for each of the 6 faces
                 # If the neighboring voxel is void (air), the face is visible
@@ -256,8 +193,8 @@ def build_chunk_mesh(
                 # we flip the face if the AO is higher on the opposite side
 
                 # Top face (+y)
-                if is_void((x, y + 1, z), (wx, wy + 1, wz), world_voxels):
-                    ao = get_ao((x, y + 1, z), (wx, wy + 1, wz), world_voxels, "Y")
+                if is_void((x, y + 1, z), voxels):
+                    ao = get_ao((x, y + 1, z), voxels, "Y")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x, y + 1, z, voxel_id, 0, ao[0], flip_id)
@@ -271,8 +208,8 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v3, v2, v0, v2, v1)
 
                 # Bottom face (-y)
-                if is_void((x, y - 1, z), (wx, wy - 1, wz), world_voxels):
-                    ao = get_ao((x, y - 1, z), (wx, wy - 1, wz), world_voxels, "Y")
+                if is_void((x, y - 1, z), voxels):
+                    ao = get_ao((x, y - 1, z), voxels, "Y")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x, y, z, voxel_id, 1, ao[0], flip_id)
@@ -286,8 +223,8 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v2, v3, v0, v1, v2)
 
                 # Right face (+x)
-                if is_void((x + 1, y, z), (wx + 1, wy, wz), world_voxels):
-                    ao = get_ao((x + 1, y, z), (wx + 1, wy, wz), world_voxels, "X")
+                if is_void((x + 1, y, z), voxels):
+                    ao = get_ao((x + 1, y, z), voxels, "X")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x + 1, y, z, voxel_id, 2, ao[0], flip_id)
@@ -301,8 +238,8 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v1, v2, v0, v2, v3)
 
                 # Left face (-x)
-                if is_void((x - 1, y, z), (wx - 1, wy, wz), world_voxels):
-                    ao = get_ao((x - 1, y, z), (wx - 1, wy, wz), world_voxels, "X")
+                if is_void((x - 1, y, z), voxels):
+                    ao = get_ao((x - 1, y, z), voxels, "X")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x, y, z, voxel_id, 3, ao[0], flip_id)
@@ -316,8 +253,8 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v2, v1, v0, v3, v2)
 
                 # Back face (-z)
-                if is_void((x, y, z - 1), (wx, wy, wz - 1), world_voxels):
-                    ao = get_ao((x, y, z - 1), (wx, wy, wz - 1), world_voxels, "Z")
+                if is_void((x, y, z - 1), voxels):
+                    ao = get_ao((x, y, z - 1), voxels, "Z")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x, y, z, voxel_id, 4, ao[0], flip_id)
@@ -331,8 +268,8 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v1, v2, v0, v2, v3)
 
                 # Front face (+z)
-                if is_void((x, y, z + 1), (wx, wy, wz + 1), world_voxels):
-                    ao = get_ao((x, y, z + 1), (wx, wy, wz + 1), world_voxels, "Z")
+                if is_void((x, y, z + 1), voxels):
+                    ao = get_ao((x, y, z + 1), voxels, "Z")
                     flip_id = ao[1] + ao[3] > ao[0] + ao[2]
 
                     v0 = pack_data(x, y, z + 1, voxel_id, 5, ao[0], flip_id)
@@ -346,4 +283,5 @@ def build_chunk_mesh(
                         index = add_data(vertex_data, index, v0, v2, v1, v0, v3, v2)
 
     # Return only the portion of the vertex data array that was filled
-    return vertex_data[: index + 1]
+    # copy() lets the big buffer be freed now, instead of when the mesh is uploaded
+    return vertex_data[:index].copy()

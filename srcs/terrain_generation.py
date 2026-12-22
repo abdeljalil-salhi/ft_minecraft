@@ -1,4 +1,3 @@
-from math import hypot
 from numba import njit
 from numpy import ndarray
 
@@ -13,8 +12,8 @@ from objects.texturing import (
     TerrainLevel,
     Texture,
 )
-from srcs.noise import noise2, noise3, random3
-from settings import CENTER_XZ, CENTER_Y, CHUNK_AREA, CHUNK_SIZE
+from srcs.noise import fade, noise2, noise3, random3
+from settings import CENTER_Y, CHUNK_AREA, CHUNK_SIZE
 
 # Salts for `random3`: one per decision, so they don't share the same random number
 SALT_SURFACE = 1
@@ -23,12 +22,16 @@ SALT_LEAF_TYPE = 3
 SALT_LEAF_SHAPE = 4
 SALT_BEEHIVE = 5
 
+# Controls the size of the continents: higher = smaller, lower = larger
+CONTINENT_FREQUENCY = 0.0015
+
 
 @njit
 def get_height(x: int, z: int) -> int:
-    # Island mask
-    island = 1 / (pow(0.0025 * hypot(x - CENTER_XZ, z - CENTER_XZ), 20) + 0.0001)
-    island = min(island, 1.0)
+    # Continents: very wide noise, turned into 0 in the sea and 1 on the land,
+    # with a smooth slope in between (the coast)
+    continent = noise2(x * CONTINENT_FREQUENCY, z * CONTINENT_FREQUENCY)
+    land = fade(min(max((continent + 0.35) / 0.35, 0.0), 1.0))
 
     # Terrain parameters
     amplitude1 = CENTER_Y
@@ -50,7 +53,8 @@ def get_height(x: int, z: int) -> int:
     height += noise2(x * frequency4, z * frequency4) * amplitude4 + amplitude4
     height += noise2(x * frequency8, z * frequency8) * amplitude8 - amplitude8
 
-    return int(max(height, 1) * island)
+    # Always at least 1 voxel, to have a seabed
+    return int(max(height * land, 1))
 
 
 @njit

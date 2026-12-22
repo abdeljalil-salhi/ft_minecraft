@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from meshes.cloud_mesh import CloudMesh
-from objects.texturing import CLOUD_COLOR
+from objects.texturing import CLOUD_COLOR, CLOUD_SPEED
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -21,10 +21,11 @@ class Clouds:
 
     def update(self) -> None:
         """
-        Update the cloud shader with the current game time.
-        This allows clouds to animate or shift over time.
+        Moves the clouds with the wind, and keeps them around the player.
         """
-        self.mesh.shader["unit_time"] = self.game.time
+        drift = self.game.time * CLOUD_SPEED
+        self.mesh.follow(self.game.player.position, drift)
+        self.mesh.shader["drift"] = drift
         self.mesh.shader["cloud_color"] = CLOUD_COLOR
 
     def render(self) -> None:

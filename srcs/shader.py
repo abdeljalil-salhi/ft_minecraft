@@ -1,10 +1,11 @@
 from typing import TYPE_CHECKING
 from glm import mat4, ortho, vec4, translate, scale, rotate, vec3
+from math import floor
 from moderngl import TRIANGLE_FAN, Program, VertexArray
 from numpy import array
 
 from objects.texturing import CLOUD_SCALE, SKYBOX_COLOR, WATER_AREA, WATER_LINE
-from settings import CENTER_XZ
+from settings import CHUNK_SIZE, RENDER_DISTANCE
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -189,6 +190,7 @@ class Shader:
         self.chunk["matrix_model"].write(mat4())
         self.chunk["skybox_color"].write(SKYBOX_COLOR)
         self.chunk["water_line"] = WATER_LINE
+        self.chunk["render_distance"] = RENDER_DISTANCE * CHUNK_SIZE
         self.chunk["unit_no_texture"] = 0
         self.chunk["unit_texture_array"] = 1
 
@@ -202,7 +204,6 @@ class Shader:
         self.water["water_line"] = WATER_LINE
 
         self.clouds["matrix_projection"].write(self.player.matrix_projection)
-        self.clouds["center"] = CENTER_XZ
         self.clouds["skybox_color"].write(SKYBOX_COLOR)
         self.clouds["cloud_scale"] = CLOUD_SCALE
 
@@ -214,6 +215,7 @@ class Shader:
         self.chunk["matrix_view"].write(self.player.matrix_view)
         self.voxel_marker["matrix_view"].write(self.player.matrix_view)
         self.water["matrix_view"].write(self.player.matrix_view)
+        self.water["center"] = (floor(self.player.position.x), floor(self.player.position.z))
         self.clouds["matrix_view"].write(self.player.matrix_view)
 
     def get_program(self, shader_name: str) -> Program:
