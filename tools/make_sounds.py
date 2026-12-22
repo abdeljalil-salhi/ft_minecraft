@@ -94,6 +94,28 @@ def make_music(name: str, chords: list, bells: list, wind: tuple, bell_volume: f
     save(f"music/{name}", music, 0.7)
 
 
+def make_step() -> np.ndarray:
+    """
+    A step on soft ground: the heel, then the toes. Each one is made of many tiny
+    crunches at random times, because a single burst of noise sounds like a knock.
+    """
+    seconds = 0.32
+    step = np.zeros(int(seconds * RATE))
+    toes = rng.uniform(0.11, 0.14)
+    for center, width, volume in ((0.05, 0.018, 1.0), (toes, 0.028, 0.7)):
+        for _ in range(70):
+            length = rng.uniform(0.006, 0.02)
+            low = rng.uniform(300, 1200)
+            grain = noise(length, low, low * 4)
+            grain *= np.sin(np.pi * times(length) / length) ** 2  # Soft start and end
+            start = min(max(rng.normal(center, width), 0), seconds - 0.03)
+            index = int(start * RATE)
+            step[index : index + len(grain)] += grain * volume * rng.uniform(0.2, 1)
+    # The weight of the body, quiet and without a sudden start
+    weight = np.exp(-(((times(seconds) - 0.055) / 0.022) ** 2))
+    return step / np.abs(step).max() + 0.25 * noise(seconds, 50, 180) * weight
+
+
 makedirs("assets/sounds/music", exist_ok=True)
 
 make_music("swamp", [(-12, -5, 0, 3), (-14, -5, 1, 2), (-12, -4, 0, 3), (-13, -6, -1, 2)],
@@ -107,9 +129,8 @@ make_music("canyon", [(-17, -5, 0, 7), (-19, -7, 0, 5), (-17, -5, 2, 7), (-14, -
 make_music("mountain", [(-12, 0, 7, 14), (-16, -4, 3, 11), (-9, 3, 7, 10), (-14, -2, 5, 9)],
            [7, 10, 12, 14, 19, 22], (400, 2000, 0.40), 0.14)
 
-for i in range(3):
-    step = noise(0.13, 150, 900 + 250 * i) * fade_out(0.13, 32)
-    save(f"step_{i}", step, 0.5)
+for i in range(5):
+    save(f"step_{i}", make_step(), 0.5)
 t = times(0.55)
 save("swim", noise(0.55, 250, 1400) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)
 save("splash", noise(0.8, 300, 3500) * fade_out(0.8, 6), 0.8)

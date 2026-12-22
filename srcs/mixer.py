@@ -21,8 +21,9 @@ MUSIC = {
     Biome.MOUNTAIN: "music/mountain",
     Biome.NETHER: "music/nether",
 }
+STEPS = ("step_0", "step_1", "step_2", "step_3", "step_4")
 EFFECTS = (
-    *("step_0", "step_1", "step_2", "swim", "splash", "swing", "hurt", "death"),
+    *(*STEPS, "swim", "splash", "swing", "hurt", "death"),
     *("zombie", "fuse", "explosion", "bow", "arrow", "portal"),
 )
 
@@ -150,7 +151,7 @@ class Mixer:
     def play_step(
         self, position: dvec3 = None, is_in_water: bool = False, volume: float = 0.5
     ) -> None:
-        name = "swim" if is_in_water else choice(("step_0", "step_1", "step_2"))
+        name = "swim" if is_in_water else choice(STEPS)
         self.play(name, position, volume)
 
     def stop(self) -> None:
