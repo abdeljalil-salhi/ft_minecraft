@@ -86,6 +86,9 @@ LOOT = (
     (Item.GOLD.value, 1, 3, 0.25),
     (Item.DIAMOND.value, 1, 2, 0.1),
     (Item.BUCKET.value, 1, 1, 0.12),
+    (Item.STONE_PICKAXE.value, 1, 1, 0.2),
+    (Item.IRON_PICKAXE.value, 1, 1, 0.06),
+    (Item.IRON_SWORD.value, 1, 1, 0.08),
 )
 
 

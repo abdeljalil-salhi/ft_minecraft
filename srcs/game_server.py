@@ -18,6 +18,7 @@ from objects.texturing import (
     is_solid,
     is_water,
 )
+from objects.tools import get_damage
 from settings import (
     CHUNK_SIZE,
     DAY_LENGTH,
@@ -52,7 +53,6 @@ from srcs.worlds import WorldFile
 MAX_PLAYERS = 16
 MAX_HEALTH = 20
 REACH = 12.0  # A bit more than MAX_RAY_DISTANCE: the player moves in the meantime
-PLAYER_DAMAGE = 6
 MAX_EDITS = 64  # In a single message
 MAX_WAITING_BYTES = 50_000_000  # A client that doesn't read is disconnected
 
@@ -468,7 +468,8 @@ class GameServer:
         monster = self.monsters.get(id) if isinstance(id, int) else None
         if monster is None or length(monster.position - player.position) > REACH:
             return
-        self.hurt_monster(monster, PLAYER_DAMAGE, monster.position - player.position)
+        damage = get_damage(player.get_item())
+        self.hurt_monster(monster, damage, monster.position - player.position)
 
     def hurt_monster(self, monster: Monster, damage: int, direction: dvec3) -> None:
         """`direction` is where the hit pushes the monster."""

@@ -133,6 +133,7 @@ class Player(Camera):
         hand = self.game.scene.hand
         if event.type == MOUSEBUTTONUP and event.button == 1:
             hand.release_string()
+            self.game.scene.world.voxel_handler.stop_digging()
         elif event.type == MOUSEBUTTONDOWN and event.button == 3 and self.open_chest():
             pass  # Whatever is in the hand
         elif event.type == MOUSEBUTTONDOWN and event.button in (1, 3) and hand.has_bow():
@@ -143,11 +144,9 @@ class Player(Camera):
         elif event.type == MOUSEBUTTONDOWN:
             voxel_handler = self.game.scene.world.voxel_handler
             if event.button == 1:  # Left-click: attack, place or remove voxel
-                entities = self.game.scene.entities
-                entities.swing = SWING_TIME
-                self.game.network.send({"type": "swing"})
+                self.swing()
                 self.game.mixer.play("swing", volume=0.5)
-                target = entities.get_target()
+                target = self.game.scene.entities.get_target()
                 if target:
                     self.game.network.send({"type": "attack", "id": target.id})
                 else:
@@ -159,6 +158,11 @@ class Player(Camera):
                 inventory = self.game.inventory
                 step = 1 if event.button == 5 else -1
                 inventory.select_slot(inventory.selected_slot + step)
+
+    def swing(self) -> None:
+        """Moves the arm, to dig or attack. The other players see it too."""
+        self.game.scene.entities.swing = SWING_TIME
+        self.game.network.send({"type": "swing"})
 
     def open_chest(self) -> bool:
         """Opens the chest in front of us. Not when aiming: a right click cancels the shot."""

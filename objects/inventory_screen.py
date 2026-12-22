@@ -16,6 +16,7 @@ PADDING = 24
 RECIPE_COLUMNS = 2
 RECIPE_WIDTH = 270
 RECIPE_HEIGHT = 54
+RECIPE_ROWS = 10  # Visible at once: the wheel shows the others
 CHEST_COLUMNS = 9  # As wide as the recipes
 
 
@@ -41,9 +42,9 @@ class InventoryScreen:
         self.is_storing = False  # This answer goes directly in the inventory
 
         self.rows = len(self.inventory.slots) // HOTBAR_SIZE
-        recipe_rows = -(-len(RECIPES) // RECIPE_COLUMNS)
+        self.first_row = 0  # Of the visible recipes
         self.width = HOTBAR_SIZE * STEP + RECIPE_COLUMNS * RECIPE_WIDTH + 3 * PADDING
-        self.height = recipe_rows * RECIPE_HEIGHT + 2 * PADDING + 40
+        self.height = RECIPE_ROWS * RECIPE_HEIGHT + 2 * PADDING + 40
         self.x = (self.hud.width - self.width) // 2
         middle = (self.hud.height - self.height) // 2
         self.y = max(min(middle + 30, 2 * middle), 0)
@@ -119,8 +120,17 @@ class InventoryScreen:
             y += (self.rows - row) * STEP + 16
         return self.x + PADDING + column * STEP, y
 
+    def get_visible_recipes(self) -> range:
+        first = self.first_row * RECIPE_COLUMNS
+        return range(first, min(first + RECIPE_ROWS * RECIPE_COLUMNS, len(RECIPES)))
+
+    def scroll(self, rows: int) -> None:
+        last_row = -(-len(RECIPES) // RECIPE_COLUMNS) - RECIPE_ROWS
+        self.first_row = min(max(self.first_row + rows, 0), max(last_row, 0))
+
     def get_recipe_position(self, index: int) -> tuple[int, int]:
         row, column = divmod(index, RECIPE_COLUMNS)
+        row -= self.first_row
         x = self.x + 2 * PADDING + HOTBAR_SIZE * STEP + column * RECIPE_WIDTH
         return x, self.y + self.height - PADDING - 40 - (row + 1) * RECIPE_HEIGHT
 
@@ -145,7 +155,7 @@ class InventoryScreen:
         return None
 
     def find_recipe(self, x: int, y: int) -> int | None:
-        for i in range(len(RECIPES)):
+        for i in self.get_visible_recipes():
             left, bottom = self.get_recipe_position(i)
             if (
                 left <= x < left + RECIPE_WIDTH - 8
@@ -161,6 +171,9 @@ class InventoryScreen:
         Left click: everything. Right click: half of a stack, or a single voxel. With Shift:
         moves the stack between the inventory and the chest.
         """
+        if button in (4, 5):  # Wheel
+            self.scroll(1 if button == 5 else -1)
+            return
         if self.is_waiting or button not in (1, 3):
             return
         position = self.game.cursor.get_position()
@@ -216,8 +229,9 @@ class InventoryScreen:
             hovered = hovered or in_chest
         else:
             selected = self.find_recipe(*cursor)
-            for i, recipe in enumerate(RECIPES):
-                self.render_recipe(i, recipe, i == selected)
+            for i in self.get_visible_recipes():
+                self.render_recipe(i, RECIPES[i], i == selected)
+            self.render_scroll_bar()
             if selected is not None:
                 hovered = RECIPES[selected][0][0]
 
@@ -240,6 +254,17 @@ class InventoryScreen:
         x, y = get_position(selected)
         self.game.shader.render_2d_quad(x, y, SLOT_SIZE, SLOT_SIZE, light)
         return slots[selected].voxel_id if slots[selected] else None
+
+    def render_scroll_bar(self) -> None:
+        rows = -(-len(RECIPES) // RECIPE_COLUMNS)
+        height = RECIPE_ROWS * RECIPE_HEIGHT - 4
+        x = self.x + self.width - PADDING
+        top = self.y + self.height - PADDING - 40
+        quad = self.game.shader.render_2d_quad
+        quad(x, top - height, 6, height, vec4(0, 0, 0, 0.4))
+        size = height * RECIPE_ROWS / rows
+        start = height * self.first_row / rows
+        quad(x, top - start - size, 6, size, vec4(0.7, 0.72, 0.78, 0.8))
 
     def render_recipe(self, index: int, recipe: tuple, is_hovered: bool) -> None:
         """Renders the ingredients, then the result."""

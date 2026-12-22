@@ -329,6 +329,7 @@ class Renderer:
         self.context.disable(CULL_FACE)
         scene.world.render_water()
         self.context.enable(CULL_FACE)
+        scene.cracks.render()
         scene.voxel_marker.render()
         self.render_hand(scene)
 

@@ -59,6 +59,15 @@ The light goes from voxel to voxel and loses 1 level each time (`meshes/light.py
 the sky and the one of the torches are separate: only the first one changes with the hour. The
 monsters also appear in the deep caves during the day, but never close to a torch.
 
+## Tools
+
+Hold the left click to dig. The right tool is much faster: **pickaxe** for the stones, **axe**
+for the wood, **shovel** for the ground, and the **sword** hurts the monsters more. They exist
+in wood, stone, iron and diamond, and never break.
+
+Without a pickaxe, the stones give nothing. The iron needs a stone pickaxe, the gold and the
+diamond an iron one, and the obsidian a diamond one. All the times are in `objects/tools.py`.
+
 ## Items
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
@@ -79,7 +88,7 @@ monsters also appear in the deep caves during the day, but never close to a torc
 | Z Q S D, Shift | Move, sprint |
 | Space | Jump, swim up |
 | F, then E / A | Fly, up / down |
-| Left click | Attack, dig, place, or use the selected item |
+| Left click | Attack, dig (hold it), place, or use the selected item |
 | Right click | Switch between digging and placing, light the TNT, or open a chest |
 | Wheel, 1 to 0 | Choose a voxel |
 | C | Inventory and crafting |

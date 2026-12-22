@@ -23,9 +23,33 @@ class Item(Enum):
     WATER_BUCKET = 309
     BOW = 310
     ARROW = 311
+    # The tools: see objects/tools.py
+    WOODEN_PICKAXE = 312
+    WOODEN_AXE = 313
+    WOODEN_SHOVEL = 314
+    WOODEN_SWORD = 315
+    STONE_PICKAXE = 316
+    STONE_AXE = 317
+    STONE_SHOVEL = 318
+    STONE_SWORD = 319
+    IRON_PICKAXE = 320
+    IRON_AXE = 321
+    IRON_SHOVEL = 322
+    IRON_SWORD = 323
+    DIAMOND_PICKAXE = 324
+    DIAMOND_AXE = 325
+    DIAMOND_SHOVEL = 326
+    DIAMOND_SWORD = 327
 
 
 ITEM_IDS = {item.value for item in Item}
+
+MAX_STACK = 64
+# One in each slot
+SINGLE_ITEMS = {
+    *(Item.BOW.value, Item.WATER_BUCKET.value),
+    *range(Item.WOODEN_PICKAXE.value, Item.DIAMOND_SWORD.value + 1),
+}
 
 # What a new player has
 STARTING_ITEMS = (
@@ -33,6 +57,7 @@ STARTING_ITEMS = (
     (Texture.STONE.value, 64),
     (Texture.TNT.value, 16),
     (Texture.TORCH.value, 32),
+    (Item.WOODEN_PICKAXE.value, 1),
     (Item.BOW.value, 1),
     (Item.ARROW.value, 64),
     (Item.WATER_BUCKET.value, 1),
@@ -84,6 +109,26 @@ RECIPES = [
     ((Texture.PORTAL.value, 1), {Texture.OBSIDIAN.value: 4, Item.GOLD.value: 1}),
     ((Texture.TNT.value, 1), {Texture.SAND.value: 2, Item.COAL.value: 2}),
 ]
+
+# The same 4 tools with each material: (material, name)
+for material, level in (
+    (Texture.OAK_PLANK.value, "WOODEN"),
+    (Texture.COBBLESTONE.value, "STONE"),
+    (Item.IRON.value, "IRON"),
+    (Item.DIAMOND.value, "DIAMOND"),
+):
+    for kind, count, sticks in (
+        ("PICKAXE", 3, 2),
+        ("AXE", 3, 2),
+        ("SHOVEL", 1, 2),
+        ("SWORD", 2, 1),
+    ):
+        ingredients = {material: count, Item.STICK.value: sticks}
+        RECIPES.append(((Item[f"{level}_{kind}"].value, 1), ingredients))
+
+
+def get_max_stack(id: int) -> int:
+    return 1 if id in SINGLE_ITEMS else MAX_STACK
 
 
 def is_item(id: int) -> bool:

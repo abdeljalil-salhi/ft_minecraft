@@ -12,10 +12,15 @@ in vec2 uv;
 // Texture sampler
 uniform sampler2D unit_texture;
 
+uniform bool is_plain;  // Only the texture, for the cracks
+
 void main(void)
 {
     // Sample the texture at the given UV coordinates
     fragColor = texture(unit_texture, uv);
+
+    if (is_plain)
+        return;
 
     // Add the marker's color tint to the sampled texture color
     fragColor.rgb += marker_color;

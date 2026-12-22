@@ -9,6 +9,7 @@ from meshes.hud_item_mesh import HUDItemMesh
 from objects.icons import AIM, CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_name
+from objects.tools import can_harvest, get_needed_tool
 from objects.texturing import is_plant, Texture
 from srcs.biomes import Biome, get_column
 from srcs.daytime import get_clock
@@ -276,11 +277,18 @@ class HUD:
                 )
 
     def render_hint(self) -> None:
-        """Explains how to light the TNT, when looking at some."""
-        voxel_id = self.game.scene.world.voxel_handler.voxel_id
+        """Explains how to light the TNT, or which tool is missing."""
+        handler = self.game.scene.world.voxel_handler
+        voxel_id = int(handler.voxel_id or 0)
+        text = None
         if voxel_id == Texture.TNT.value and not self.game.scene.hand.has_bow():
-            y = self.height / 2 - 52
-            self.render_text(self.width / 2, y, "Right click to light", 28)
+            text = "Right click to light"
+        elif handler.is_digging and not can_harvest(
+            voxel_id, self.game.inventory.get_selected_item()
+        ):
+            text = f"Needs at least a {get_needed_tool(voxel_id)}".replace("a i", "an i")
+        if text:
+            self.render_text(self.width / 2, self.height / 2 - 52, text, 28)
 
     def render_aim(self) -> None:
         """

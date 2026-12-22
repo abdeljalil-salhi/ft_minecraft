@@ -5,6 +5,7 @@ from glm import dvec3, floor, fract, ivec3, sign
 from objects.chunk import Chunk
 from objects.items import Item, get_drops
 from objects.texturing import FIRST_PLANT, SOILS, Texture, is_chest, is_solid, is_water
+from objects.tools import can_harvest, get_dig_time
 from settings import (
     CHUNK_AREA,
     CHUNK_SIZE,
@@ -17,6 +18,9 @@ from srcs.torches import can_hold_torch
 
 if TYPE_CHECKING:
     from srcs.world import World
+
+HIT_PERIOD = 0.26  # Seconds between 2 movements of the arm when digging
+DIG_PAUSE = 0.12  # Between 2 voxels, to not dig several ones by mistake
 
 
 class VoxelHandler:
@@ -39,9 +43,54 @@ class VoxelHandler:
         self.interaction_mode = 0
         self.new_voxel_id = self.inventory.get_selected_voxel()
 
+        # The left button is pressed: see `update_digging`
+        self.is_digging = False
+        self.dig_position: tuple = None
+        self.dig_progress = 0.0  # From 0 to 1
+        self.dig_pause = 0.0  # Seconds before the next voxel
+        self.next_hit = 0.0  # Seconds before moving the arm again
+
     def update(self) -> None:
         self.ray_cast()
         self.new_voxel_id = self.inventory.get_selected_voxel()
+        self.update_digging(min(self.game.delta_time * 0.001, 0.1))
+
+    # ---------------------------------------------------------------- Digging
+
+    def start_digging(self) -> None:
+        self.is_digging = True
+        self.dig_pause = 0.0
+        self.next_hit = HIT_PERIOD  # The arm already moves with the click
+
+    def stop_digging(self) -> None:
+        self.is_digging = False
+        self.dig_progress = 0.0
+
+    def update_digging(self, delta_time: float) -> None:
+        """While the left button is pressed, digs the voxel in front of the player."""
+        if self.game.has_cursor or self.interaction_mode:
+            self.stop_digging()
+        if not self.is_digging:
+            return
+        position = tuple(self.voxel_world_position) if self.voxel_id else None
+        if position != self.dig_position:  # Another voxel: start again
+            self.dig_position, self.dig_progress = position, 0.0
+        self.dig_pause -= delta_time
+        if position is None or self.dig_pause > 0:
+            return
+
+        time = get_dig_time(int(self.voxel_id), self.inventory.get_selected_item())
+        self.dig_progress += delta_time / time if time else 1.0
+        if self.dig_progress >= 1:
+            self.dig_progress = 0.0
+            self.dig_pause = DIG_PAUSE
+            self.remove_voxel()
+            return
+        self.next_hit -= delta_time
+        if self.next_hit <= 0:
+            self.next_hit = HIT_PERIOD
+            self.game.player.swing()
+            self.game.mixer.play_step(int(self.voxel_id))
 
     def ray_cast(self, stops_on_source: bool = False) -> bool:
         """Finds the first voxel in front of the player."""
@@ -157,8 +206,9 @@ class VoxelHandler:
         elif self.voxel_id:
             self.game.mixer.play("harvest", volume=0.5)
             self.world.remove_voxel(tuple(self.voxel_world_position))
-            for id, count in get_drops(int(self.voxel_id)):
-                self.inventory.add(id, count)
+            if can_harvest(int(self.voxel_id), self.inventory.get_selected_item()):
+                for id, count in get_drops(int(self.voxel_id)):
+                    self.inventory.add(id, count)
             # Already dug: don't pick it up twice with 2 clicks in the same frame
             self.voxel_id = 0
 
@@ -245,12 +295,13 @@ class VoxelHandler:
         return False
 
     def set_voxel(self) -> None:
+        """What the left click does."""
         if self.use_item():
             return
         if self.interaction_mode:
             self.add_voxel()
         else:
-            self.remove_voxel()
+            self.start_digging()
 
     def light_tnt(self) -> bool:
         """Lights the TNT in front of the player. False if there is none."""

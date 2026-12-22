@@ -14,6 +14,7 @@ from meshes.model_mesh import (
 )
 from objects.entities import SWING_TIME
 from objects.items import ITEM_IDS, Item
+from objects.tools import TOOLS
 from objects.texturing import LIGHTS, is_plant
 
 if TYPE_CHECKING:
@@ -136,7 +137,14 @@ class Hand:
         self.draw_arm(movement, HAND, SHOULDER)
         if not self.item:
             return
-        if self.item in ITEM_IDS or is_plant(self.item):
+        if self.item in TOOLS:
+            # The other end goes forward and to the left. The image is turned around the
+            # end of its handle, that is in the hand
+            matrix = translate(movement, HAND + vec3(-0.02, 0.02, 0.02))
+            matrix = rotate(matrix, 2.2, vec3(0, 1, 0))
+            pixel = 0.045
+            matrix = translate(matrix, vec3(3.5, 3.5, 0) * pixel)
+        elif self.item in ITEM_IDS or is_plant(self.item):
             # Flat: turned to see its image
             is_item = self.item in ITEM_IDS
             # The plants are at the bottom of their image

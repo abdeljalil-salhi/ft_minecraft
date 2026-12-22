@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from objects.hand import Hand
 from objects.hud import HUD
 from objects.clouds import Clouds
+from objects.cracks import Cracks
 from objects.entities import Entities
 from objects.sky import Sky
 from objects.voxel_marker import VoxelMarker
@@ -30,6 +31,9 @@ class Scene:
 
         # Create the voxel marker (e.g., for block highlighting/placement)
         self.voxel_marker = VoxelMarker(self.world.voxel_handler)
+
+        # On the voxel that is being dug
+        self.cracks = Cracks(self.game)
 
         # The time of the day, and the colors of everything
         self.sky = Sky(self.game)

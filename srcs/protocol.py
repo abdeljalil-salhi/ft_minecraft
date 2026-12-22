@@ -38,13 +38,12 @@ Server -> client
 from json import dumps, loads
 from math import isfinite
 
-from objects.items import is_item
+from objects.items import MAX_STACK, is_item
 
 DEFAULT_PORT = 4242
 UPDATES_PER_SECOND = 20
 MAX_COORDINATE = 30_000_000
 MAX_SLOTS = 40
-MAX_STACK = 64  # Voxels in a slot of the inventory
 
 
 def encode(message: dict) -> bytes:

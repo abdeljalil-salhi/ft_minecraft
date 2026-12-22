@@ -125,6 +125,72 @@ BUCKET = (
 METAL = {"h": (240, 240, 245), "m": (195, 198, 205), "d": (140, 143, 150)}
 WOOD = {"h": (170, 120, 70), "m": (134, 92, 48), "d": (96, 64, 32)}
 
+# The tools: h, m and d are the material, b and t the stick
+TOOL_SHAPES = {
+    "PICKAXE": (
+        "   ######   ",
+        "  #hhhmmm## ",
+        "   ####hmm# ",
+        "      #bdmm#",
+        "     #bt#mm#",
+        "    #bt# #m#",
+        "   #bt#  #m#",
+        "  #bt#   #d#",
+        " #bt#     # ",
+        "#bt#        ",
+        "#t#         ",
+        " #          ",
+    ),
+    "AXE": (
+        "     ####   ",
+        "    #hhmm#  ",
+        "   #hmmmmm# ",
+        "   #mmmmbt##",
+        "   #mmmbtmm#",
+        "    ##bt#md#",
+        "    #bt###d#",
+        "   #bt#   # ",
+        "  #bt#      ",
+        " #bt#       ",
+        "#bt#        ",
+        "###         ",
+    ),
+    "SHOVEL": (
+        "        ### ",
+        "       #hhm#",
+        "      #hmmm#",
+        "      #mmmd#",
+        "      #bmd# ",
+        "     #bt##  ",
+        "    #bt#    ",
+        "   #bt#     ",
+        "  #bt#      ",
+        " #bt#       ",
+        "#bt#        ",
+        "###         ",
+    ),
+    "SWORD": (
+        "         ###",
+        "        #hh#",
+        "       #hhm#",
+        "      #hhm# ",
+        "     #hhm#  ",
+        "    #hhm#   ",
+        " ###hhm#    ",
+        " #dddm#     ",
+        "  #dd#      ",
+        " #bt#d#     ",
+        "#bt# ##     ",
+        "###         ",
+    ),
+}
+TOOL_COLORS = {
+    "WOODEN": {"h": (196, 152, 96), "m": (168, 124, 72), "d": (128, 90, 48)},
+    "STONE": {"h": (172, 172, 172), "m": (134, 134, 134), "d": (98, 98, 98)},
+    "IRON": {"h": (250, 250, 250), "m": (212, 214, 220), "d": (158, 162, 170)},
+    "DIAMOND": {"h": (190, 250, 246), "m": (84, 218, 212), "d": (42, 150, 154)},
+}
+
 ITEM_ICONS = {
     "STICK": (
         (
@@ -243,6 +309,11 @@ ITEM_ICONS = {
         ),
         WOOD,
     ),
+    **{
+        f"{level}_{kind}": (rows, WOOD | {"b": (134, 92, 48), "t": (96, 64, 32)} | colors)
+        for level, colors in TOOL_COLORS.items()
+        for kind, rows in TOOL_SHAPES.items()
+    },
     "ARROW": (
         (
             "        ####",

@@ -1,8 +1,8 @@
 from typing import TYPE_CHECKING
 
-from objects.items import STARTING_ITEMS
+from objects.items import STARTING_ITEMS, get_max_stack
 from objects.texturing import Texture
-from srcs.protocol import MAX_SLOTS, MAX_STACK
+from srcs.protocol import MAX_SLOTS
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -25,16 +25,17 @@ def add_to_slots(slots: list[Slot | None], voxel_id: int, count: int) -> int:
     Returns:
         int: How many didn't fit
     """
+    maximum = get_max_stack(voxel_id)
     for slot in slots:
-        if slot and slot.voxel_id == voxel_id:
-            added = min(count, MAX_STACK - slot.count)
+        if slot and slot.voxel_id == voxel_id and slot.count < maximum:
+            added = min(count, maximum - slot.count)
             slot.count += added
             count -= added
     for i, slot in enumerate(slots):
         if count == 0:
             break
         if slot is None:
-            slots[i] = Slot(voxel_id, min(count, MAX_STACK))
+            slots[i] = Slot(voxel_id, min(count, maximum))
             count -= slots[i].count
     return count
 
@@ -57,7 +58,8 @@ def click_stack(slot: Slot | None, held: Slot | None, is_partial: bool) -> tuple
         slot = Slot(held.voxel_id, 1)
         held.count -= 1
     elif slot and slot.voxel_id == held.voxel_id:
-        moved = min(1 if is_partial else held.count, MAX_STACK - slot.count)
+        space = max(get_max_stack(held.voxel_id) - slot.count, 0)
+        moved = min(1 if is_partial else held.count, space)
         slot.count += moved
         held.count -= moved
     else:
