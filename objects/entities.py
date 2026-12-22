@@ -2,7 +2,7 @@ from math import exp, floor, hypot, pi, sin
 from random import random
 from typing import TYPE_CHECKING
 
-from glm import dvec3, mat4, rotate, scale, translate, vec3
+from glm import dvec3, mat4, normalize, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
 from objects.texturing import Texture, is_solid
@@ -122,6 +122,7 @@ class Entities:
     def set_state(self, message: dict) -> None:
         """Applies the state sent by the server (see `GameServer.get_state`)."""
         present = set()
+        previous_names = {name for name, _ in self.players}
         self.players = []
         for id, name, health, x, y, z, yaw, pitch in message["players"]:
             self.players.append((name, health))
@@ -132,6 +133,13 @@ class Entities:
             entity = self.set_entity(id, PLAYER, dvec3(x, y, z), yaw)
             entity.name = name
             entity.pitch = pitch
+        names = {name for name, _ in self.players}
+        if previous_names:  # Not for the first state
+            hud = self.game.scene.hud
+            for name in names - previous_names:
+                hud.add_message(f"{name} joined the game")
+            for name in previous_names - names:
+                hud.add_message(f"{name} left the game")
         for id, kind, x, y, z, yaw, is_exploding in message["monsters"]:
             present.add(id)
             entity = self.set_entity(id, kind, dvec3(x, y, z), yaw)
@@ -242,15 +250,17 @@ class Entities:
         """The arm in the corner of the screen, that moves when digging or attacking."""
         player = self.game.player
         progress = sin(self.swing / SWING_TIME * pi)
-        position = (
-            player.forward * (0.62 + 0.25 * progress)
-            + player.right * (0.42 - 0.2 * progress)
-            - player.up * (0.42 - 0.12 * progress)
+        # From the hand to the shoulder, outside of the screen
+        axis = normalize(-player.forward - player.up * 0.45 + player.right * 0.15)
+        hand = (
+            player.forward * (0.8 + 0.2 * progress)
+            + player.right * (0.46 - 0.22 * progress)
+            - player.up * (0.34 - 0.14 * progress)
         )
         # The columns are the axes of the arm: thickness, length, thickness
         matrix = mat4(1)
         matrix[0].xyz = player.up * 0.16
-        matrix[1].xyz = -player.forward * 0.6
+        matrix[1].xyz = axis * 0.9
         matrix[2].xyz = player.right * 0.16
-        matrix[3].xyz = position
+        matrix[3].xyz = hand + axis * 0.45
         return matrix, PLAYER * 5 + ARM, 1.0 if player.hurt_time > 0 else 0.0

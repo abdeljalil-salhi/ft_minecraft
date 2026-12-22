@@ -1,25 +1,315 @@
 from math import floor
 from typing import TYPE_CHECKING
-from glm import vec4
+
+from glm import length, vec3, vec4
+from moderngl import Texture as Image
+from pygame import SRCALPHA, Rect, Surface, draw, image, transform
 
 from meshes.hud_item_mesh import HUDItemMesh
+from objects.icons import CUBE, HEART, PICKAXE, create_icon
+from objects.texturing import FIRST_PLANT, Texture
 from srcs.biomes import Biome, get_column
 
 if TYPE_CHECKING:
+    from objects.inventory import Slot
     from srcs.engine import Engine
     from srcs.player import Player
 
+SLOT_SIZE = 56  # In pixels
+SLOT_SPACING = 4
+ICON_SIZE = 44
+MARGIN = 12  # Between the elements and the borders of the screen
+
+PANEL_COLOR = (12, 14, 20, 150)
+SLOT_COLOR = (70, 74, 84, 170)
+BORDER_COLOR = (150, 155, 168, 200)
+
+NAME_TIME = 2.0  # Seconds during which the name of the selected voxel is visible
+MESSAGE_TIME = 6.0
+DEATH_TIME = 3.0
+NAME_DISTANCE = 40.0  # The names of the players further than that are hidden
+
 
 class HUD:
+    """
+    Everything drawn over the game: hotbar, health, texts...
+
+    The coordinates are in pixels, from the bottom-left corner of the screen.
+    """
+
     def __init__(self, game: "Engine", player: "Player") -> None:
         self.game = game
         self.player = player
+        self.width, self.height = game.get_window_resolution()
         self.hud_item_mesh = HUDItemMesh(game)
+
         self.show_stats = True
         self.next_stats_update = 0.0  # In seconds
         self.show_players = False
-        self.players_text = None  # The names displayed in `players_texture`
-        self.players_texture = None
+        self.players_text = None  # The names displayed in `players_image`
+        self.players_image: Image = None
+
+        self.selected = None  # Slot and voxel, to know when they change
+        self.name_end = 0.0  # Time when the name of the voxel disappears
+        self.death_end = 0.0
+        self.messages: list[tuple[str, float]] = []  # With the time when they disappear
+
+        self.create_images()
+
+    # ---------------------------------------------------------------- Images
+
+    def create_images(self) -> None:
+        """Draws the images once, instead of drawing many rectangles at each frame."""
+        create_image = self.game.textures.create_image
+        self.panels: dict[tuple, Image] = {}  # See `render_panel`
+        self.item_images: dict[int, Image] = {}  # See `get_item_image`
+
+        slot = Surface((SLOT_SIZE, SLOT_SIZE), SRCALPHA)
+        slot.fill(SLOT_COLOR)
+        # Darker at the top-left and lighter at the bottom-right: looks like a hole
+        draw.lines(slot, (25, 27, 33, 220), False, self.get_corner(0), 3)
+        draw.lines(slot, BORDER_COLOR, False, self.get_corner(1), 2)
+        self.slot_image = create_image(slot)
+
+        size = SLOT_SIZE + 8
+        frame = Surface((size, size), SRCALPHA)
+        draw.rect(frame, (20, 20, 20), Rect(0, 0, size, size), 6, 4)
+        draw.rect(frame, (255, 255, 255), Rect(1, 1, size - 2, size - 2), 4, 4)
+        self.selection_image = create_image(frame)
+
+        empty = {"r": (60, 22, 24), "w": (60, 22, 24)}
+        full_heart = create_icon(HEART, 3)
+        empty_heart = create_icon(HEART, 3, empty)
+        half_heart = empty_heart.copy()
+        half = Rect(0, 0, full_heart.get_width() // 2, full_heart.get_height())
+        half_heart.blit(full_heart, (0, 0), half)
+        # The index is the number of points
+        self.hearts = [create_image(i) for i in (empty_heart, half_heart, full_heart)]
+        # The index is `VoxelHandler.interaction_mode`
+        self.mode_images = [create_image(create_icon(i, 3)) for i in (PICKAXE, CUBE)]
+
+        # Red borders when hurt: transparent in the center
+        hurt = Surface((64, 36), SRCALPHA)
+        for x in range(64):
+            for y in range(36):
+                edge = max(abs(x / 31.5 - 1), abs(y / 17.5 - 1))
+                hurt.set_at((x, y), (200, 0, 0, int(40 + 190 * edge**3)))
+        self.hurt_image = create_image(transform.smoothscale(hurt, (480, 270)))
+
+    @staticmethod
+    def get_corner(side: int) -> list:
+        last = SLOT_SIZE - 1
+        return [(0, last), (last, last), (last, 0)] if side else [(0, last), (0, 0), (last, 0)]
+
+    def get_item_image(self, voxel_id: int) -> Image:
+        """Returns the image of a voxel in the inventory. Only drawn the first time."""
+        if voxel_id in self.item_images:
+            return self.item_images[voxel_id]
+
+        if voxel_id >= FIRST_PLANT:
+            # The plants are flat: use their texture (the middle column is the side)
+            atlas = image.load("assets/textures.png")
+            size = atlas.get_width() // 3
+            plant = atlas.subsurface(Rect(size, voxel_id * size, size, size))
+            plant = transform.scale(plant, (ICON_SIZE, ICON_SIZE))
+            result = self.game.textures.create_image(plant)
+        else:
+            result = self.create_cube_image(voxel_id)
+        self.item_images[voxel_id] = result
+        return result
+
+    def create_cube_image(self, voxel_id: int) -> Image:
+        """Renders a cube in a texture instead of the screen."""
+        context = self.game.context
+        texture = context.texture((ICON_SIZE, ICON_SIZE), 4)
+        framebuffer = context.framebuffer([texture])
+        previous = context.fbo
+        framebuffer.use()
+        framebuffer.clear()
+        # `render_3d_item` works with the size of the screen: only keep its corner
+        framebuffer.viewport = (0, 0, self.width, self.height)
+        self.game.shader.render_3d_item(
+            0, 0, ICON_SIZE, ICON_SIZE, voxel_id, self.hud_item_mesh
+        )
+        previous.use()
+        framebuffer.release()
+        return texture
+
+    # ---------------------------------------------------------------- Tools
+
+    def render_image(self, x: float, y: float, img: Image, opacity: float = 1.0) -> None:
+        # Between 2 pixels, the image would be deformed
+        self.game.shader.render_2d_quad(
+            round(x), round(y), img.width, img.height, texture=img, opacity=opacity
+        )
+
+    def render_text(
+        self, x: float, y: float, text: str, size: int = 24, opacity: float = 1.0
+    ) -> None:
+        """Renders a text horizontally centered on x."""
+        img = self.game.textures.get_text(text, size)
+        self.render_image(x - img.width / 2, y, img, opacity)
+
+    def render_panel(self, x: float, y: float, width: int, height: int) -> None:
+        """Renders a dark rectangle with rounded corners, to put something on it."""
+        if (width, height) not in self.panels:
+            panel = Surface((width, height), SRCALPHA)
+            draw.rect(panel, PANEL_COLOR, panel.get_rect(), border_radius=8)
+            self.panels[width, height] = self.game.textures.create_image(panel)
+        self.render_image(x, y, self.panels[width, height])
+
+    def render_slot(self, x: float, y: float, slot: "Slot | None") -> None:
+        """Renders a square of the inventory, with what it contains."""
+        self.render_image(x, y, self.slot_image)
+        if slot is None:
+            return
+        offset = (SLOT_SIZE - ICON_SIZE) / 2
+        self.render_image(x + offset, y + offset, self.get_item_image(slot.voxel_id))
+        if slot.count > 1:
+            number = self.game.textures.get_text(str(slot.count))
+            self.render_image(x + SLOT_SIZE - number.width - 3, y + 1, number)
+
+    # ---------------------------------------------------------------- Elements
+
+    def render(self) -> None:
+        """Renders everything. Called once per frame, after the world."""
+        if self.player.hurt_time > 0:
+            self.game.shader.render_2d_quad(
+                0,
+                0,
+                self.width,
+                self.height,
+                texture=self.hurt_image,
+                opacity=min(self.player.hurt_time * 2, 0.6),
+            )
+        self.render_player_names()
+        self.render_crosshair()
+        self.render_hotbar()
+        self.render_messages()
+        if self.show_players:
+            self.render_players()
+        if self.show_stats:
+            self.render_stats()
+        if self.game.time < self.death_end:
+            self.render_death()
+
+    def render_hotbar(self) -> None:
+        """Renders the slots, the health, and the selected voxel and mode."""
+        inventory = self.game.inventory
+        step = SLOT_SIZE + SLOT_SPACING
+        width = len(inventory.slots) * step - SLOT_SPACING
+        left = (self.width - width) // 2
+        y = MARGIN + 6
+        self.render_panel(left - 6, y - 6, width + 12, SLOT_SIZE + 12)
+
+        for i, slot in enumerate(inventory.slots):
+            self.render_slot(left + i * step, y, slot)
+        self.render_image(
+            left + inventory.selected_slot * step - 4, y - 4, self.selection_image
+        )
+
+        y += SLOT_SIZE + 14
+        for i in range(10):
+            points = min(max(self.player.health - 2 * i, 0), 2)
+            heart = self.hearts[points]
+            self.render_image(left + i * (heart.width + 2), y, heart)
+
+        # What the left click does
+        mode = self.game.scene.world.voxel_handler.interaction_mode
+        mode_image = self.mode_images[mode]
+        self.render_image(left + width - mode_image.width, y, mode_image)
+        label = self.game.textures.get_text(("Dig", "Place")[mode])
+        self.render_image(
+            left + width - mode_image.width - label.width - 8, y + 10, label
+        )
+
+        # The name appears when another voxel is selected
+        voxel_id = inventory.get_selected_item()
+        if (inventory.selected_slot, voxel_id) != self.selected:
+            self.selected = inventory.selected_slot, voxel_id
+            self.name_end = self.game.time + NAME_TIME
+        remaining = self.name_end - self.game.time
+        if voxel_id and remaining > 0:
+            name = Texture(voxel_id).name.replace("_", " ").capitalize()
+            self.render_text(self.width / 2, y + 40, name, 30, min(remaining * 2, 1))
+
+    def render_crosshair(self) -> None:
+        """Renders a cross in the center of the screen, visible on any background."""
+        x, y = self.width // 2, self.height // 2
+        dark, light = vec4(0, 0, 0, 0.45), vec4(0.95, 0.95, 0.95, 0.95)
+        for border, color in ((1, dark), (0, light)):
+            for w, h in ((2, 20), (20, 2)):
+                self.game.shader.render_2d_quad(
+                    x - w / 2 - border,
+                    y - h / 2 - border,
+                    w + 2 * border,
+                    h + 2 * border,
+                    color,
+                )
+
+    def render_player_names(self) -> None:
+        """Renders the name of the other players above their head."""
+        for entity in self.game.scene.entities.entities.values():
+            if not entity.name:
+                continue
+            position = vec3(entity.position - self.player.eye) + vec3(0, 1.92, 0)
+            distance = length(position)
+            if distance > NAME_DISTANCE:
+                continue
+            clip = (
+                self.player.matrix_projection
+                * self.player.matrix_view
+                * vec4(position, 1.0)
+            )
+            if clip.w <= 0:
+                continue  # Behind us
+            self.render_text(
+                (clip.x / clip.w + 1) / 2 * self.width,
+                (clip.y / clip.w + 1) / 2 * self.height,
+                entity.name,
+                opacity=min(2 - 2 * distance / NAME_DISTANCE, 1.0),
+            )
+
+    def add_message(self, text: str) -> None:
+        """Displays a text during a few seconds, on the left of the screen."""
+        self.messages.append((text, self.game.time + MESSAGE_TIME))
+        self.messages = self.messages[-6:]
+
+    def render_messages(self) -> None:
+        self.messages = [m for m in self.messages if m[1] > self.game.time]
+        for i, (text, end) in enumerate(reversed(self.messages)):
+            img = self.game.textures.get_text(text)
+            opacity = min(end - self.game.time, 1.0)
+            self.render_image(MARGIN, 110 + i * 24, img, opacity)
+
+    def show_death(self) -> None:
+        self.death_end = self.game.time + DEATH_TIME
+
+    def render_death(self) -> None:
+        opacity = min(self.death_end - self.game.time, 1.0)
+        color = vec4(0.35, 0.0, 0.0, 0.55 * opacity)
+        self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
+        y = self.height * 0.6
+        self.render_text(self.width / 2, y, "You died!", 110, opacity)
+
+    def render_players(self) -> None:
+        """Renders the list of the connected players, at the top of the screen."""
+        players = self.game.scene.entities.players
+        lines = [f"{name}   {health} / 20" for name, health in players]
+        text = "\n".join([f"Players: {len(players)}", "", *lines])
+        if text != self.players_text:
+            self.players_text = text
+            if self.players_image:
+                self.players_image.release()
+            self.players_image = self.game.textures.create_text(text)
+
+        img = self.players_image
+        # Same size for close widths, to not create a panel for each of them
+        width = max(img.width // 40 * 40 + 80, 240)
+        x = (self.width - width) // 2
+        y = self.height - img.height - 48
+        self.render_panel(x, y - 16, width, img.height + 32)
+        self.render_image(x + (width - img.width) / 2, y, img)
 
     def debug(self) -> str:
         """Returns a string with the statistics and the current settings."""
@@ -33,167 +323,22 @@ class HUD:
 
         return (
             f"FPS: {self.game.clock.get_fps():.0f}\n"
-            f"triangles: {world.count_triangles():,}\n"
-            f"cubes: {world.count_cubes():,}\n"
-            f"chunks: {len(world.visible_chunks)} / {len(world.chunks)}\n"
-            f"position: {x}, {y}, {z}\n"
-            f"biome: {biome}\n"
+            f"Triangles: {world.count_triangles():,}\n"
+            f"Cubes: {world.count_cubes():,}\n"
+            f"Chunks: {len(world.visible_chunks)} / {len(world.chunks)}\n"
+            f"Position: {x}, {y}, {z}\n"
+            f"Biome: {biome}\n"
             f"\n"
-            f"[F] flying: {on_off(self.player.is_flying)}\n"
-            f"[P] shadows: {on_off(renderer.shadows_enabled)}\n"
-            f"[O] ssao: {on_off(renderer.ssao_enabled)}\n"
-            f"[T] textures: {on_off(self.game.textures_enabled)}\n"
-            f"[H] shading: {self.game.shading_mode}\n"
-            f"[Tab] players: {len(self.game.scene.entities.players)}\n"
-            f"[F3] hide"
+            f"[F] Flying: {on_off(self.player.is_flying)}\n"
+            f"[P] Shadows: {on_off(renderer.shadows_enabled)}\n"
+            f"[O] SSAO: {on_off(renderer.ssao_enabled)}\n"
+            f"[T] Textures: {on_off(self.game.textures_enabled)}\n"
+            f"[H] Shading: {self.game.shading_mode}\n"
+            f"[Tab] Players: {len(self.game.scene.entities.players)}\n"
+            f"[F3] Hide"
         )
 
-    def render(self):
-        # Render inventory slots
-        inventory = self.game.inventory
-        slot_size = 50  # Size of each inventory slot in pixels
-        spacing = 7  # Spacing between slots in pixels
-        total_width = 10 * slot_size + 9 * spacing
-        window_x = self.game.get_window_resolution()[0]
-        x_start = (window_x - total_width) / 2
-        y = 10  # 10 pixels from bottom
-
-        for i in range(10):
-            x = x_start + i * (slot_size + spacing)
-            # Render slot background (gray)
-            self.game.shader.render_2d_quad(
-                x, y, slot_size, slot_size, vec4(0.5, 0.5, 0.5, 1.0)
-            )
-            # Render item as a 3D cube if present
-            item = inventory.slots[i]
-            if item is not None:
-                self.game.shader.render_3d_item(
-                    x + 5,
-                    y + 5,
-                    slot_size - 10,
-                    slot_size - 10,
-                    item.voxel_id,
-                    self.hud_item_mesh,
-                )
-                # Number of voxels in the stack
-                number = self.game.textures.get_number(item.count)
-                self.game.shader.render_2d_quad(
-                    x + slot_size - number.width - 2,
-                    y,
-                    number.width,
-                    number.height,
-                    texture=number,
-                )
-            # Render selection indicator if this is the selected slot
-            if i == inventory.selected_slot:
-                border_width = 2
-                # Top border
-                self.game.shader.render_2d_quad(
-                    x - border_width,
-                    y + slot_size,
-                    slot_size + 2 * border_width,
-                    border_width,
-                    vec4(1.0, 1.0, 1.0, 1.0),
-                )
-                # Bottom border
-                self.game.shader.render_2d_quad(
-                    x - border_width,
-                    y - border_width,
-                    slot_size + 2 * border_width,
-                    border_width,
-                    vec4(1.0, 1.0, 1.0, 1.0),
-                )
-                # Left border
-                self.game.shader.render_2d_quad(
-                    x - border_width,
-                    y - border_width,
-                    border_width,
-                    slot_size + 2 * border_width,
-                    vec4(1.0, 1.0, 1.0, 1.0),
-                )
-                # Right border
-                self.game.shader.render_2d_quad(
-                    x + slot_size,
-                    y - border_width,
-                    border_width,
-                    slot_size + 2 * border_width,
-                    vec4(1.0, 1.0, 1.0, 1.0),
-                )
-
-        # Render the crosshair in the center of the screen
-        window_width, window_height = self.game.get_window_resolution()
-        crosshair_size = 10  # Length of each crosshair arm (pixels)
-        crosshair_thickness = 2  # Thickness of the crosshair lines (pixels)
-        crosshair_color = vec4(0.9, 0.9, 0.9, 0.9)  # Light gray color
-        center_x = window_width / 2
-        center_y = window_height / 2
-
-        # Vertical line (taller, thin)
-        self.game.shader.render_2d_quad(
-            center_x - crosshair_thickness / 2,  # Center the line horizontally
-            center_y - crosshair_size,  # Start below the center
-            crosshair_thickness,  # Width of the line
-            crosshair_size * 2,  # Height of the line (above and below center)
-            crosshair_color,
-        )
-
-        # Horizontal line (wider, short)
-        self.game.shader.render_2d_quad(
-            center_x - crosshair_size,  # Start left of the center
-            center_y - crosshair_thickness / 2,  # Center the line vertically
-            crosshair_size * 2,  # Width of the line (left and right of center)
-            crosshair_thickness,  # Height of the line
-            crosshair_color,
-        )
-
-        self.render_health(x_start, y + slot_size + 10)
-        if self.show_players:
-            self.render_players(window_width, window_height)
-        if self.show_stats:
-            self.render_stats(window_width, window_height)
-
-    def render_health(self, x: float, y: float) -> None:
-        """10 red squares, each one for 2 points of health. Red screen when hurt."""
-        size = 14
-        for i in range(10):
-            points = min(max(self.player.health - 2 * i, 0), 2)
-            render = self.game.shader.render_2d_quad
-            render(x + i * (size + 4), y, size, size, vec4(0.15, 0.05, 0.05, 0.8))
-            if points:
-                render(
-                    x + i * (size + 4) + 2,
-                    y + 2,
-                    (size - 4) * points / 2,
-                    size - 4,
-                    vec4(0.9, 0.12, 0.12, 1.0),
-                )
-        if self.player.hurt_time > 0:
-            width, height = self.game.get_window_resolution()
-            color = vec4(0.8, 0.0, 0.0, self.player.hurt_time)
-            self.game.shader.render_2d_quad(0, 0, width, height, color)
-
-    def render_players(self, window_width: int, window_height: int) -> None:
-        """Renders the list of the connected players, at the top of the screen."""
-        players = self.game.scene.entities.players
-        lines = [f"{name}   {health} / 20" for name, health in players]
-        text = "\n".join([f"Players: {len(players)}", "", *lines])
-        if text != self.players_text:
-            self.players_text = text
-            if self.players_texture:
-                self.players_texture.release()
-            self.players_texture = self.game.textures.create_text(text)
-
-        texture = self.players_texture
-        x = (window_width - texture.width) / 2
-        y = window_height - texture.height - 40
-        self.game.shader.render_2d_quad(
-            x - 15, y - 15, texture.width + 30, texture.height + 30, vec4(0, 0, 0, 0.55)
-        )
-        self.game.shader.render_2d_quad(
-            x, y, texture.width, texture.height, texture=texture
-        )
-
-    def render_stats(self, window_width: int, window_height: int) -> None:
+    def render_stats(self) -> None:
         """Renders the text (FPS, etc.) in the top-right corner."""
         # A few times per second is enough, and the numbers are easier to read
         if self.game.time >= self.next_stats_update:
@@ -201,10 +346,7 @@ class HUD:
             self.game.textures.update_text(self.debug())
 
         text = self.game.textures.text_texture
-        self.game.shader.render_2d_quad(
-            window_width - text.width - 10,
-            window_height - text.height - 10,
-            text.width,
-            text.height,
-            texture=text,
-        )
+        width, height = 230, text.height + 24
+        x, y = self.width - width - MARGIN, self.height - height - MARGIN
+        self.render_panel(x, y, width, height)
+        self.render_image(x + 14, y + 12, text)

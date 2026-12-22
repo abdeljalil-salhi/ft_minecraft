@@ -18,12 +18,10 @@ class Textures:
         self.entities = self.load_entities()
 
         # Initialize font and dynamic text texture
-        self.font = font.Font(None, 24)  # Default font, size 24 for pixelated look
-        # If you have Minecraft.ttf, uncomment the following line:
-        # self.font = font.Font("assets/Minecraft.ttf", 24)
+        self.fonts: dict[int, font.Font] = {}  # One for each size, see `render_line`
         self.text_texture = None  # Will be updated dynamically
         self.text = None  # What is written in this texture
-        self.numbers: dict[int, Texture] = {}  # See `get_number`
+        self.texts: dict[tuple, Texture] = {}  # See `get_text`
 
         # Assign texture units for static textures
         self.no_texture.use(location=0)
@@ -69,12 +67,12 @@ class Textures:
         texture.filter = (NEAREST, NEAREST)
         return texture
 
-    def create_text(self, text: str) -> Texture:
+    def create_text(self, text: str, size: int = 24) -> Texture:
         """Creates a texture with the given string, handling newlines."""
         lines = text.split("\n")
         # White text with a dark outline, readable on any background
-        surfaces = [self.render_line(line) for line in lines]
-        line_height = self.font.get_linesize()
+        surfaces = [self.render_line(line, size) for line in lines]
+        line_height = self.fonts[size].get_linesize()
 
         # Blit each line onto a single surface
         width = max(surface.get_width() for surface in surfaces)
@@ -82,19 +80,26 @@ class Textures:
         for i, surface in enumerate(surfaces):
             text_surface.blit(surface, (0, i * line_height))
 
+        return self.create_image(text_surface)
+
+    def create_image(self, surface: Surface) -> Texture:
+        """Creates a texture from an image made with pygame."""
         # Flip the surface vertically to match OpenGL's texture coordinate system
-        text_surface = transform.flip(text_surface, False, True)
+        surface = transform.flip(surface, False, True)
         texture = self.context.texture(
-            size=text_surface.get_size(),
+            size=surface.get_size(),
             components=4,
-            data=image.tostring(text_surface, "RGBA", False),
+            data=image.tostring(surface, "RGBA", False),
         )
         texture.filter = (NEAREST, NEAREST)
         return texture
 
-    def render_line(self, line: str) -> Surface:
-        white = self.font.render(line, True, (255, 255, 255))
-        black = self.font.render(line, True, (30, 30, 30))
+    def render_line(self, line: str, text_size: int) -> Surface:
+        if text_size not in self.fonts:
+            self.fonts[text_size] = font.Font(None, text_size)
+        text_font = self.fonts[text_size]
+        white = text_font.render(line, True, (255, 255, 255))
+        black = text_font.render(line, True, (30, 30, 30))
         size = (white.get_width() + 2, white.get_height() + 2)
         surface = Surface(size, flags=SRCALPHA)
         for position in ((0, 1), (2, 1), (1, 0), (1, 2)):
@@ -111,8 +116,11 @@ class Textures:
             self.text_texture.release()  # Release old texture to avoid memory leak
         self.text_texture = self.create_text(text)
 
-    def get_number(self, number: int) -> Texture:
-        """Returns the texture of a number. Each one is only created once."""
-        if number not in self.numbers:
-            self.numbers[number] = self.create_text(str(number))
-        return self.numbers[number]
+    def get_text(self, text: str, size: int = 24) -> Texture:
+        """
+        Returns the texture of a text that is displayed often. Each one is only created
+        once: not for a text that changes all the time.
+        """
+        if (text, size) not in self.texts:
+            self.texts[text, size] = self.create_text(text, size)
+        return self.texts[text, size]

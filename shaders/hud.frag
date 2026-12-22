@@ -10,6 +10,9 @@ uniform bool use_texture;
 // Sampler for the 2D texture
 uniform sampler2D tex;
 
+// Transparency of the texture: 0 = invisible
+uniform float opacity;
+
 // Input texture coordinates from the vertex shader
 in vec2 v_texture_coords;
 
@@ -20,6 +23,7 @@ void main() {
     // If use_texture is true, sample the color from the texture using the provided coordinates
     if (use_texture) {
         fragColor = texture(tex, v_texture_coords);
+        fragColor.a *= opacity;
     } 
     // Otherwise, use the specified uniform color
     else {

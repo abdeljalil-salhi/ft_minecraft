@@ -83,6 +83,7 @@ class Shader:
         h: float,
         color: vec4 = None,
         texture: Texture = None,
+        opacity: float = 1.0,
     ) -> None:
         """
         Renders a 2D quad in the HUD at the specified position with the given size and color.
@@ -94,6 +95,7 @@ class Shader:
             h (float): Height of the quad
             color (vec4, optional): Color of the quad. Defaults to white if None.
             texture (Texture, optional): Image to display instead of the color.
+            opacity (float): Makes the image transparent, between 0 and 1.
         """
         self.hud["projection"].write(self.ortho_projection)
         self.hud["position"].write(array([x, y], dtype="f4"))
@@ -103,6 +105,7 @@ class Shader:
             self.hud["use_texture"].value = True
             texture.use(location=3)  # Bind the texture to unit 3
             self.hud["tex"].value = 3
+            self.hud["opacity"] = opacity
         else:
             self.hud["use_texture"].value = False
             self.hud["color"].write(color if color is not None else vec4(1.0))

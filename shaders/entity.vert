@@ -34,5 +34,8 @@ void main()
     layer = int(in_texture);
     if (layer % 5 == 1 && in_normal.x > 0.5)
         layer -= 1;
+    // The ends of the arms and legs only have the color of that end
+    if (layer % 5 >= 3 && abs(in_normal.y) > 0.5)
+        uv.y = in_normal.y > 0.0 ? 0.1 : 0.9;
     red = in_red;
 }

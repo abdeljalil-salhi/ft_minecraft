@@ -107,16 +107,29 @@ class Engine:
         return w, h
 
     def show_loading_screen(self) -> None:
+        """Displayed until the chunks around the player are ready."""
+        width, height = self.get_window_resolution()
         self.context.clear(color=SKYBOX_COLOR)
+        self.context.disable(DEPTH_TEST)
+        texts = ((WINDOW_TITLE, 96, 0.55), ("Generating the world...", 36, 0.45))
+        for text, size, y in texts:
+            image = self.textures.get_text(text, size)
+            self.shader.render_2d_quad(
+                (width - image.width) // 2,
+                int(height * y),
+                image.width,
+                image.height,
+                texture=image,
+            )
+        self.context.enable(DEPTH_TEST)
         display.flip()
 
     def on_init(self) -> None:
-        self.show_loading_screen()
-
         self.textures = Textures(self)
         self.player = Player(self)
         self.inventory = Inventory(self)
         self.shader = Shader(self)
+        self.show_loading_screen()
         self.scene = Scene(self)
         self.mixer = Mixer(self)
 
@@ -152,6 +165,7 @@ class Engine:
                     self.scene.entities.play_event(message)
                 case "respawn":
                     self.player.respawn()
+                    self.scene.hud.show_death()
         if not self.network.is_connected:
             print("The connection with the server was lost.")
             self.is_running = False
