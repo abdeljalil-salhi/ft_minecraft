@@ -5,16 +5,18 @@ from typing import TYPE_CHECKING
 from glm import dvec3, mat4, normalize, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
-from objects.texturing import Texture, is_solid
+from objects.texturing import is_solid, is_water
 from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
 
-PLAYER, ZOMBIE, CREEPER = 0, 1, 2  # See `Kind` in srcs/monsters.py
+PLAYER, ZOMBIE, CREEPER, ARROW = 0, 1, 2, 3  # See `Kind` in srcs/monsters.py
 
 # Parts of the textures of each kind, in the order of assets/entities.png
 FACE, HEAD, BODY, ARM, LEG = range(5)
+
+ARROW_TEXTURE = 15
 
 PIXEL = 1.8 / 32  # The models are 32 pixels high, for 1.8 voxels
 SWING_TIME = 0.3  # In seconds
@@ -74,6 +76,12 @@ class Entity:
             model = scale(model, vec3(1.08 + 0.08 * sin(time * 25)))
         model = scale(model, vec3(PIXEL))
         red = 1.0 if self.hurt > 0 or (self.is_exploding and sin(time * 25) > 0) else 0.0
+
+        if self.kind == ARROW:
+            matrix = translate(vec3(self.position - eye))
+            matrix = rotate(matrix, -self.yaw, vec3(0, 1, 0))
+            matrix = rotate(matrix, self.pitch, vec3(0, 0, 1))
+            return [(scale(matrix, vec3(0.75, 0.05, 0.05)), ARROW_TEXTURE, 0.0)]
 
         step = sin(self.walk) * 0.8 * self.walk_strength
         parts = []
@@ -144,6 +152,10 @@ class Entities:
             present.add(id)
             entity = self.set_entity(id, kind, dvec3(x, y, z), yaw)
             entity.is_exploding = is_exploding
+        for id, x, y, z, yaw, pitch in message["arrows"]:
+            present.add(id)
+            entity = self.set_entity(id, ARROW, dvec3(x, y, z), yaw)
+            entity.pitch = pitch
         self.entities = {id: e for id, e in self.entities.items() if id in present}
 
     def set_entity(self, id: int, kind: int, position: dvec3, yaw: float) -> Entity:
@@ -159,7 +171,7 @@ class Entities:
         name, id = message["name"], message["id"]
         is_own = id == self.game.network.id
         position = None if is_own else dvec3(*message["position"])
-        if name in ("swing", "hurt", "death", "explosion"):
+        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow"):
             self.game.mixer.play(name, position)
 
         if is_own:
@@ -192,10 +204,10 @@ class Entities:
         self, entity: Entity, steps: int, was_exploding: bool, delta_time: float
     ) -> None:
         """Steps, growls... These are not sent by the server: we guess them."""
-        if entity.steps != steps:
+        if entity.steps != steps and entity.kind != ARROW:
             x, y, z = (floor(axis) for axis in entity.position)
             world = self.game.scene.world
-            is_in_water = world.get_voxel(x, y, z) == Texture.WATER.value
+            is_in_water = is_water(world.get_voxel(x, y, z))
             # No step when flying
             if is_in_water or is_solid(world.get_voxel(x, y - 1, z)):
                 self.game.mixer.play_step(entity.position, is_in_water, 0.9)
@@ -214,7 +226,7 @@ class Entities:
         closest = handler.voxel_distance if handler.voxel_id else MAX_RAY_DISTANCE
         target = None
         for entity in self.entities.values():
-            if entity.kind == PLAYER:
+            if entity.kind in (PLAYER, ARROW):
                 continue
             # Go through the box: enter it on the 3 axes before leaving it on one
             enter, leave = 0.0, closest

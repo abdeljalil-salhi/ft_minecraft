@@ -8,6 +8,8 @@ Client -> server
     edits    voxels                    Voxels changed: [[x, y, z, voxel id], ...]
     swing                              The player moved its arm (to dig or attack)
     attack   id                        The player hit a monster
+    shoot    yaw, pitch                An arrow, with the bow
+    eat                                Some bread: gives health
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
 Server -> client
@@ -15,7 +17,7 @@ Server -> client
                                        what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
-    state    players, monsters         Several times per second (see `game_server.py`)
+    state    players, monsters, arrows  Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died
 """
@@ -23,7 +25,7 @@ Server -> client
 from json import dumps, loads
 from math import isfinite
 
-from objects.texturing import Texture
+from objects.items import is_item
 
 DEFAULT_PORT = 4242
 UPDATES_PER_SECOND = 20
@@ -74,6 +76,6 @@ def read_slots(value) -> list:
         voxel_id, count = slot
         if type(voxel_id) is not int or type(count) is not int:
             raise ValueError("not a slot")
-        if not 1 <= voxel_id <= len(Texture) or not 1 <= count <= MAX_STACK:
+        if not is_item(voxel_id) or not 1 <= count <= MAX_STACK:
             raise ValueError("impossible slot")
     return value

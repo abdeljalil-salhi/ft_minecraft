@@ -5,7 +5,7 @@ uniform sampler2DArray unit_texture_array;
 in vec2 uv;
 flat in int voxel_id;
 
-const int FIRST_PLANT = 33;  // See objects/texturing.py
+const int FIRST_PLANT = 52;  // See objects/texturing.py
 
 void main()
 {

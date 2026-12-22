@@ -4,12 +4,15 @@ from collections import OrderedDict
 from math import cos, floor, sin
 from random import choice, uniform
 from time import monotonic
+from traceback import print_exc
 
 from glm import dvec3, length, normalize
 from numpy import ndarray
 
-from objects.texturing import Texture, is_solid
-from settings import CHUNK_SIZE, SEED, WORLD_HEIGHT, WORLD_VERSION
+from objects.texturing import FIRST_PLANT, Texture, is_solid, is_water
+from settings import CHUNK_SIZE, EYE_HEIGHT, SEED, WORLD_HEIGHT, WORLD_VERSION
+from srcs.arrows import Arrow
+from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
 from srcs.protocol import (
     UPDATES_PER_SECOND,
@@ -20,6 +23,7 @@ from srcs.protocol import (
     read_slots,
 )
 from srcs.save import Save
+from srcs.water import WaterFlow
 
 MAX_PLAYERS = 16
 MAX_HEALTH = 20
@@ -34,7 +38,18 @@ SPAWN_DISTANCES = (22.0, 42.0)
 DESPAWN_DISTANCE = 80.0
 
 MAX_LOADED_CHUNKS = 400
+MAX_ARROWS = 100
+BREAD_HEALTH = 6
+
+FLOW_PERIOD = 0.25  # The water moves by 1 voxel each time
+GROWTH_PERIOD = 1.0
+GROWTH_DISTANCE = 120.0  # The plants only grow around the players
+
 SAVE_PERIOD = 10.0  # In seconds, for the players. The voxels are saved immediately
+
+
+def is_explodable(voxel_id: int) -> bool:
+    return voxel_id not in (0, Texture.OBSIDIAN.value) and not is_water(voxel_id)
 
 
 class ServerWorld:
@@ -95,6 +110,7 @@ class ServerPlayer:
         self.pitch = 0.0
         self.health = MAX_HEALTH
         self.last_hurt = 0.0
+        self.next_shot = 0.0  # Time when the bow can be used again
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
 
@@ -136,7 +152,20 @@ class GameServer:
         self.world = ServerWorld()
         self.players: dict[int, ServerPlayer] = {}
         self.monsters: dict[int, Monster] = {}
+        self.arrows: dict[int, Arrow] = {}
+        self.water = WaterFlow(self.world)
+        self.garden = Garden(self.world)
+        for (cx, cy, cz), chunk in self.world.edits.items():
+            for index, voxel_id in chunk.items():
+                y, rest = divmod(index, CHUNK_SIZE * CHUNK_SIZE)
+                z, x = divmod(rest, CHUNK_SIZE)
+                origin = cx * CHUNK_SIZE, cy * CHUNK_SIZE, cz * CHUNK_SIZE
+                self.garden.set_voxel(
+                    origin[0] + x, origin[1] + y, origin[2] + z, voxel_id
+                )
         self.next_id = 1
+        self.next_flow = 0.0
+        self.next_growth = 0.0
         self.next_spawn = 0.0
         self.next_save = 0.0
         self.is_ready = False  # True when the generation is compiled
@@ -261,6 +290,10 @@ class GameServer:
                 self.send_event("swing", player.id, player.position, player)
             case "attack":
                 self.attack(player, message.get("id"))
+            case "shoot":
+                self.shoot(player, message)
+            case "eat":
+                player.health = min(player.health + BREAD_HEALTH, MAX_HEALTH)
             case "inventory":
                 player.slots = read_slots(message.get("slots"))
                 player.selected = int(read_number(message.get("selected")))
@@ -316,6 +349,8 @@ class GameServer:
                     refused.append([x, y, z, self.world.get_voxel(x, y, z)])
                 continue
             self.world.set_voxel(x, y, z, voxel_id)
+            self.water.wake(x, y, z)
+            self.garden.set_voxel(x, y, z, voxel_id)
             accepted.append([x, y, z, voxel_id])
         if accepted:
             self.broadcast({"type": "edits", "voxels": accepted})
@@ -328,11 +363,12 @@ class GameServer:
         monster = self.monsters.get(id) if isinstance(id, int) else None
         if monster is None or length(monster.position - player.position) > REACH:
             return
-        monster.health -= PLAYER_DAMAGE
+        self.hurt_monster(monster, PLAYER_DAMAGE, monster.position - player.position)
 
-        # Push it away
-        direction = monster.position - player.position + dvec3(0.001, 0, 0)
-        direction.y = 0
+    def hurt_monster(self, monster: Monster, damage: int, direction: dvec3) -> None:
+        """`direction` is where the hit pushes the monster."""
+        monster.health -= damage
+        direction = dvec3(direction.x + 0.001, 0, direction.z)
         monster.push = normalize(direction) * 9
         monster.fall_speed = -5.0
         monster.fuse = 0.0
@@ -342,6 +378,17 @@ class GameServer:
             self.send_event("death", monster.id, monster.position)
         else:
             self.send_event("hurt", monster.id, monster.position)
+
+    def shoot(self, player: ServerPlayer, message: dict) -> None:
+        now = monotonic()
+        if now < player.next_shot or len(self.arrows) >= MAX_ARROWS:
+            return
+        player.next_shot = now + 0.2
+        yaw, pitch = (read_number(message.get(name)) for name in ("yaw", "pitch"))
+        eye = player.position + dvec3(0, EYE_HEIGHT - 0.1, 0)
+        self.arrows[self.next_id] = Arrow(self, self.next_id, eye, yaw, pitch)
+        self.next_id += 1
+        self.send_event("bow", player.id, player.position, player)
 
     def hurt_player(self, player: ServerPlayer, damage: int) -> None:
         player.health -= damage
@@ -371,8 +418,7 @@ class GameServer:
             if length(dvec3(dx, dy, dz)) < radius
             # Keep a floor, and the water
             and y + dy > 1
-            and self.world.get_voxel(x + dx, y + dy, z + dz)
-            not in (0, Texture.WATER.value)
+            and is_explodable(self.world.get_voxel(x + dx, y + dy, z + dz))
         ]
         if voxels:
             self.edit_voxels(voxels)
@@ -394,13 +440,40 @@ class GameServer:
             if not self.players:
                 self.monsters.clear()
                 continue
-            if self.is_ready:
-                self.update_monsters(delta_time, now)
-            self.heal_players(now)
-            if now >= self.next_save:  # In case the server is killed
-                self.next_save = now + SAVE_PERIOD
-                self.save_players()
-            self.broadcast(self.get_state())
+            try:
+                self.update(delta_time, now)
+            except Exception:  # An error must never stop the world for everyone
+                print_exc()
+
+    def update(self, delta_time: float, now: float) -> None:
+        if self.is_ready:
+            self.update_monsters(delta_time, now)
+            for arrow in list(self.arrows.values()):
+                arrow.update(delta_time)
+                if arrow.life <= 0:
+                    del self.arrows[arrow.id]
+            self.update_nature(now)
+        self.heal_players(now)
+        if now >= self.next_save:  # In case the server is killed
+            self.next_save = now + SAVE_PERIOD
+            self.save_players()
+        self.broadcast(self.get_state())
+
+    def update_nature(self, now: float) -> None:
+        """Makes the water flow and the plants grow."""
+        if now >= self.next_flow:
+            self.next_flow = now + FLOW_PERIOD
+            self.edit_voxels(self.water.update())
+        if now >= self.next_growth:
+            self.next_growth = now + GROWTH_PERIOD
+            self.edit_voxels(self.garden.update(self.is_near_player))
+
+    def is_near_player(self, x: int, y: int, z: int) -> bool:
+        position = dvec3(x, y, z)
+        return any(
+            length(player.position - position) < GROWTH_DISTANCE
+            for player in self.players.values()
+        )
 
     def update_monsters(self, delta_time: float, now: float) -> None:
         for monster in list(self.monsters.values()):
@@ -433,7 +506,7 @@ class GameServer:
         while y > 0 and self.world.get_voxel(x, y, z) == 0:
             y -= 1
         ground = self.world.get_voxel(x, y, z)
-        if ground > Texture.WATER.value:  # A small plant
+        if ground >= FIRST_PLANT:
             y -= 1
             ground = self.world.get_voxel(x, y, z)
         leaves = (
@@ -461,6 +534,7 @@ class GameServer:
         """
         Players: [id, name, health, x, y, z, yaw, pitch]
         Monsters: [id, kind, x, y, z, yaw, is about to explode]
+        Arrows: [id, x, y, z, yaw, pitch]
         """
         return {
             "type": "state",
@@ -475,5 +549,11 @@ class GameServer:
                 + [round(axis, 3) for axis in m.position]
                 + [round(m.yaw, 3), m.fuse > 0]
                 for m in self.monsters.values()
+            ],
+            "arrows": [
+                [a.id]
+                + [round(axis, 3) for axis in a.position]
+                + [round(a.yaw, 3), round(a.pitch, 3)]
+                for a in self.arrows.values()
             ],
         }

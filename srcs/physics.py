@@ -3,7 +3,7 @@ from typing import Protocol
 
 from glm import dvec3, ivec3, length
 
-from objects.texturing import Texture, is_solid
+from objects.texturing import FIRST_NON_SOLID, is_solid, is_water
 from settings import COLLISION_MARGIN, MAX_MOVE_STEP
 
 
@@ -59,7 +59,10 @@ class Body:
     def is_in_water(self, height: float) -> bool:
         """Checks if the body is in the water, at the given height above the feet."""
         x, y, z = self.position + dvec3(0, height, 0)
-        return self.world.get_voxel(floor(x), floor(y), floor(z)) == Texture.WATER.value
+        voxel_id = self.world.get_voxel(floor(x), floor(y), floor(z))
+        # The flowing water doesn't fill its voxel: 1/8 less at each step
+        height = 1 - (voxel_id - FIRST_NON_SOLID) / 8
+        return is_water(voxel_id) and y - floor(y) < height
 
     def is_touching_voxel(self, voxel_position: ivec3) -> bool:
         """Checks if a voxel at this position would be inside of the body."""

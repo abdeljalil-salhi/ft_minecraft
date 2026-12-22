@@ -312,6 +312,8 @@ class Renderer:
         self.context.screen.use()
         self.context.disable(DEPTH_TEST)
         scene.hud.render()
+        if self.game.inventory_screen.is_open:
+            self.game.inventory_screen.render()
         self.context.enable(DEPTH_TEST)
 
     def render_ssao(self) -> None:

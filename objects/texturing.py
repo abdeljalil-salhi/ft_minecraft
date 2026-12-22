@@ -46,15 +46,42 @@ class Texture(Enum):
     BIRCH_WOOD = 29
     DARK_LEAVES = 30
     BIRCH_LEAVES = 31
+    COBBLESTONE = 32
+    STONE_BRICKS = 33
+    BRICKS = 34
+    FARMLAND = 35
+    PATH = 36
+    HAY = 37
+    IRON_BLOCK = 38
+    DIAMOND_BLOCK = 39
+    NETHERRACK = 40
+    OBSIDIAN = 41
+    GLOWSTONE = 42
+    SOUL_SAND = 43
     # Not solid (see `FIRST_NON_SOLID`)
-    WATER = 32
-    TALL_GRASS = 33
-    RED_FLOWER = 34
-    YELLOW_FLOWER = 35
-    BLUE_FLOWER = 36
-    RED_MUSHROOM = 37
-    BROWN_MUSHROOM = 38
-    DEAD_BUSH = 39
+    WATER = 44
+    # Water that comes from the previous one: less and less high
+    FLOWING_WATER_7 = 45
+    FLOWING_WATER_6 = 46
+    FLOWING_WATER_5 = 47
+    FLOWING_WATER_4 = 48
+    FLOWING_WATER_3 = 49
+    FLOWING_WATER_2 = 50
+    FLOWING_WATER_1 = 51
+    # Plants
+    TALL_GRASS = 52
+    RED_FLOWER = 53
+    YELLOW_FLOWER = 54
+    BLUE_FLOWER = 55
+    RED_MUSHROOM = 56
+    BROWN_MUSHROOM = 57
+    DEAD_BUSH = 58
+    SAPLING = 59
+    WHEAT_0 = 60
+    WHEAT_1 = 61
+    WHEAT_2 = 62
+    WHEAT_3 = 63
+    PORTAL = 64
 
 
 # The voxels from this one are not solid: they don't hide the faces behind them, and the
@@ -62,10 +89,24 @@ class Texture(Enum):
 FIRST_NON_SOLID = Texture.WATER.value
 FIRST_PLANT = Texture.TALL_GRASS.value
 
+# Where the seeds and the saplings can be planted
+SOILS = (
+    Texture.GRASS.value,
+    Texture.DIRT.value,
+    Texture.SWAMP_GRASS.value,
+    Texture.DRY_GRASS.value,
+    Texture.SNOWY_GRASS.value,
+    Texture.FARMLAND.value,
+)
+
 
 def is_solid(voxel_id: int) -> bool:
     """Checks if a voxel blocks the player: not air, water or a plant."""
     return 0 < voxel_id < FIRST_NON_SOLID
+
+
+def is_water(voxel_id: int) -> bool:
+    return FIRST_NON_SOLID <= voxel_id < FIRST_PLANT
 
 
 # Tint and view distance (in voxels) under the water

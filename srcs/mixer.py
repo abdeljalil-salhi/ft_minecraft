@@ -22,7 +22,7 @@ MUSIC = {
 }
 EFFECTS = (
     *("step_0", "step_1", "step_2", "swim", "splash", "swing", "hurt", "death"),
-    *("zombie", "fuse", "explosion"),
+    *("zombie", "fuse", "explosion", "bow", "arrow"),
 )
 
 MUSIC_VOLUME = 0.45

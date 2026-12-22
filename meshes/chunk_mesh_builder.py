@@ -175,13 +175,41 @@ def add_data(vertex_data: ndarray, index: int, *vertices: tuple) -> int:
 
 
 @njit(cache=True)
+def get_water_height(x: int, y: int, z: int, voxels: ndarray) -> int:
+    """
+    Height of the water at the corner of a voxel, from 0 to 8 (= the full voxel).
+
+    It's the highest of the 4 voxels around the corner. They all find the same result, so
+    the surface has slopes and no holes.
+    """
+    height = 1
+    for dx in (-1, 0):
+        for dz in (-1, 0):
+            voxel_id = voxels[y + 1, z + dz + 1, x + dx + 1]
+            if not WATER <= voxel_id < FIRST_PLANT:
+                continue
+            if WATER <= voxels[y + 2, z + dz + 1, x + dx + 1] < FIRST_PLANT:
+                return 8  # It falls from above
+            height = max(height, 7 - (voxel_id - WATER))
+    return height
+
+
+@njit(cache=True)
 def add_water(
     vertex_data: ndarray, index: int, x: int, y: int, z: int, voxels: ndarray
 ) -> int:
     """
     Adds the faces of a water voxel that touch the air. The ones against the ground or
     other water voxels are never visible.
+
+    The id of the voxel is not needed: its place in the vertex is used for the height of
+    the water (see `get_water_height`).
     """
+    heights = empty((2, 2), dtype="int64")
+    for cx in range(2):
+        for cz in range(2):
+            heights[cx, cz] = get_water_height(x + cx, y, z + cz, voxels)
+
     for face_id in range(6):
         dx, dy, dz = WATER_NEIGHBORS[face_id]
         neighbor = voxels[y + dy + 1, z + dz + 1, x + dx + 1]
@@ -189,7 +217,9 @@ def add_water(
             continue
         for corner in (0, 1, 2, 0, 2, 3):
             cx, cy, cz = WATER_CORNERS[face_id, corner]
-            vertex_data[index] = pack_data(x + cx, y + cy, z + cz, WATER, face_id, 3, 0)
+            # The bottom of the voxel is never moved
+            height = heights[cx, cz] if cy else 8
+            vertex_data[index] = pack_data(x + cx, y + cy, z + cz, height, face_id, 3, 0)
             index += 1
     return index
 
@@ -273,7 +303,7 @@ def build_chunk_mesh(voxels: ndarray) -> tuple:
                 if not voxel_id:
                     continue  # Skip empty voxels
 
-                if voxel_id == WATER:
+                if FIRST_NON_SOLID <= voxel_id < FIRST_PLANT:
                     water_index = add_water(water_data, water_index, x, y, z, voxels)
                     continue
                 if voxel_id >= FIRST_PLANT:

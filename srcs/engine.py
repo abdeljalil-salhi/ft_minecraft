@@ -10,10 +10,12 @@ from pygame import (
     GL_DEPTH_SIZE,
     K_ESCAPE,
     KEYDOWN,
+    MOUSEBUTTONDOWN,
     OPENGL,
     QUIT,
     K_F3,
     K_TAB,
+    K_c,
     K_f,
     K_h,
     K_o,
@@ -40,6 +42,7 @@ from moderngl import BLEND, CULL_FACE, DEPTH_TEST, create_context
 from sys import exit
 
 from objects.inventory import Inventory
+from objects.inventory_screen import InventoryScreen
 from objects.texturing import SKYBOX_COLOR
 from settings import WINDOW_RESOLUTION, WINDOW_TITLE
 from srcs.mixer import Mixer
@@ -132,6 +135,7 @@ class Engine:
         self.show_loading_screen()
         self.scene = Scene(self)
         self.mixer = Mixer(self)
+        self.inventory_screen = InventoryScreen(self)
 
         self.player.on_init()
 
@@ -176,10 +180,15 @@ class Engine:
 
     def handle_events(self) -> None:
         for e in event.get():
-            if e.type == QUIT or (e.type == KEYDOWN and e.key == K_ESCAPE):
+            if e.type == QUIT:
                 self.is_running = False
+            if e.type == KEYDOWN and e.key == K_ESCAPE:
+                if self.inventory_screen.is_open:
+                    self.inventory_screen.toggle()
+                else:
+                    self.is_running = False
             if e.type == ACTIVEEVENT:
-                if e.gain:
+                if e.gain and not self.inventory_screen.is_open:
                     mouse.set_visible(False)
                     hide_cursor()
                 else:
@@ -196,6 +205,8 @@ class Engine:
                     self.scene.renderer.ssao_enabled ^= True
                 elif e.key == K_p:
                     self.scene.renderer.shadows_enabled ^= True
+                elif e.key == K_c:
+                    self.inventory_screen.toggle()
                 elif e.key == K_TAB:
                     self.scene.hud.show_players ^= True
                 elif e.key == K_F3:
@@ -222,7 +233,10 @@ class Engine:
                     self.inventory.select_slot(8)
                 elif e.key == K_0:
                     self.inventory.select_slot(9)
-            self.player.handle_mouse_events(e)
+            if not self.inventory_screen.is_open:
+                self.player.handle_mouse_events(e)
+            elif e.type == MOUSEBUTTONDOWN:
+                self.inventory_screen.click(e.button)
 
     def run(self) -> None:
         while self.is_running:

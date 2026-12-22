@@ -26,9 +26,8 @@ void main(void)
     else
         uv = position.xy;
 
-    // The surface is a bit lower than the ground next to it
-    if (face_id == 0u)
-        position.y -= 0.12;
+    // Height of the water (see `get_water_height`)
+    position.y -= 1.0 - float((packed_data >> 6u) & 255u) / 8.0;
 
     gl_Position = matrix_projection * matrix_view * matrix_model * vec4(position, 1.0);
 }

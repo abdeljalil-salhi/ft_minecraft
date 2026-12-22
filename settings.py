@@ -26,7 +26,7 @@ SEED = 16
 SAVES_DIRECTORY = "saves"
 # To increase when the generation changes: the voxels saved in the previous world would
 # be at the wrong place in the new one
-WORLD_VERSION = 2
+WORLD_VERSION = 3
 
 CHUNK_SIZE = 48
 H_CHUNK_SIZE = CHUNK_SIZE // 2

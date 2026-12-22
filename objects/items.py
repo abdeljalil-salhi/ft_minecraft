@@ -1,0 +1,96 @@
+"""
+What the inventory can contain: the voxels (see `Texture`), and the items below, that
+can't be placed in the world. Also what the voxels give when dug, and the crafting.
+"""
+
+from enum import Enum
+from random import random
+
+from objects.texturing import Texture
+
+
+class Item(Enum):
+    # Far from the ids of the voxels, that must fit in 8 bits
+    STICK = 300
+    COAL = 301
+    IRON = 302
+    GOLD = 303
+    DIAMOND = 304
+    SEEDS = 305
+    WHEAT = 306
+    BREAD = 307
+    BUCKET = 308
+    WATER_BUCKET = 309
+    BOW = 310
+    ARROW = 311
+
+
+ITEM_IDS = {item.value for item in Item}
+
+# What a new player has
+STARTING_ITEMS = (
+    (Texture.OAK_PLANK.value, 64),
+    (Texture.STONE.value, 64),
+    (Texture.TNT.value, 16),
+    (Item.BOW.value, 1),
+    (Item.ARROW.value, 64),
+    (Item.WATER_BUCKET.value, 1),
+    (Item.SEEDS.value, 16),
+    (Texture.SAPLING.value, 8),
+)
+
+# Voxels that don't simply give themselves: {voxel id: [(id, count, chance), ...]}
+LEAVES_DROPS = [(Texture.SAPLING.value, 1, 0.12)]
+DROPS = {
+    Texture.STONE.value: [(Texture.COBBLESTONE.value, 1, 1.0)],
+    Texture.COAL_ORE.value: [(Item.COAL.value, 2, 1.0)],
+    Texture.DIAMOND_ORE.value: [(Item.DIAMOND.value, 1, 1.0)],
+    Texture.FARMLAND.value: [(Texture.DIRT.value, 1, 1.0)],
+    Texture.TALL_GRASS.value: [(Item.SEEDS.value, 1, 0.4)],
+    Texture.WHEAT_0.value: [(Item.SEEDS.value, 1, 1.0)],
+    Texture.WHEAT_1.value: [(Item.SEEDS.value, 1, 1.0)],
+    Texture.WHEAT_2.value: [(Item.SEEDS.value, 1, 1.0)],
+    Texture.WHEAT_3.value: [(Item.WHEAT.value, 1, 1.0), (Item.SEEDS.value, 2, 1.0)],
+    Texture.NORMAL_LEAVES.value: LEAVES_DROPS,
+    Texture.OAK_LEAVES.value: LEAVES_DROPS,
+    Texture.SAKURA_LEAVES.value: LEAVES_DROPS,
+    Texture.DARK_LEAVES.value: LEAVES_DROPS,
+    Texture.BIRCH_LEAVES.value: LEAVES_DROPS,
+}
+
+# (result, count), then the ingredients: {id: count}
+RECIPES = [
+    ((Texture.OAK_PLANK.value, 4), {Texture.WOOD.value: 1}),
+    ((Texture.OAK_PLANK.value, 4), {Texture.DARK_WOOD.value: 1}),
+    ((Texture.OAK_PLANK.value, 4), {Texture.BIRCH_WOOD.value: 1}),
+    ((Item.STICK.value, 4), {Texture.OAK_PLANK.value: 2}),
+    ((Texture.STONE_BRICKS.value, 4), {Texture.COBBLESTONE.value: 4}),
+    ((Texture.BRICKS.value, 4), {Texture.TERRACOTTA.value: 4}),
+    ((Item.IRON.value, 1), {Texture.IRON_ORE.value: 1, Item.COAL.value: 1}),
+    ((Item.GOLD.value, 1), {Texture.GOLD_ORE.value: 1, Item.COAL.value: 1}),
+    ((Texture.IRON_BLOCK.value, 1), {Item.IRON.value: 4}),
+    ((Texture.GOLD_BLOCK.value, 1), {Item.GOLD.value: 4}),
+    ((Texture.DIAMOND_BLOCK.value, 1), {Item.DIAMOND.value: 4}),
+    ((Item.BUCKET.value, 1), {Item.IRON.value: 3}),
+    ((Item.BOW.value, 1), {Item.STICK.value: 3, Item.IRON.value: 1}),
+    ((Item.ARROW.value, 4), {Item.STICK.value: 1, Texture.COBBLESTONE.value: 1}),
+    ((Item.BREAD.value, 1), {Item.WHEAT.value: 3}),
+    ((Texture.HAY.value, 1), {Item.WHEAT.value: 4}),
+    ((Texture.TNT.value, 1), {Texture.SAND.value: 2, Item.COAL.value: 2}),
+]
+
+
+def is_item(id: int) -> bool:
+    """Checks if an id exists in the inventory."""
+    return 1 <= id <= len(Texture) or id in ITEM_IDS
+
+
+def get_name(id: int) -> str:
+    name = (Item if id in ITEM_IDS else Texture)(id).name
+    return name.replace("_", " ").capitalize()
+
+
+def get_drops(voxel_id: int) -> list[tuple[int, int]]:
+    """Returns what a voxel gives when it's dug: [(id, count), ...]"""
+    drops = DROPS.get(voxel_id, [(voxel_id, 1, 1.0)])
+    return [(id, count) for id, count, chance in drops if random() < chance]

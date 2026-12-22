@@ -3,6 +3,7 @@ Draws the textures of the players and monsters: assets/entities.png
 
 Run it from the root of the project: python3 tools/make_entities.py
 From top to bottom, for each kind: face, head, body, arm, leg (see objects/entities.py).
+The last one is the arrow.
 """
 
 from random import Random
@@ -67,6 +68,10 @@ TEXTURES = [
     noisy(GREEN, 26),
     noisy(GREEN, 26),
     with_rectangles(noisy(GREEN, 26), ((40, 70, 40), 0, 7, 8, 1)),
+    # Arrow: the feathers, the wood and the point
+    with_rectangles(
+        noisy((130, 90, 50)), (WHITE, 0, 0, 2, 8), ((170, 172, 180), 7, 0, 1, 8)
+    ),
 ]
 
 result = Surface((SIZE, SIZE * len(TEXTURES)))

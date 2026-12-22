@@ -1,3 +1,4 @@
+from collections import defaultdict
 from typing import TYPE_CHECKING
 from pygame import (
     K_LSHIFT,
@@ -157,6 +158,8 @@ class Player(Camera):
         Handle mouse movement for adjusting the player's camera rotation.
         Re-centers the mouse to the screen after reading input.
         """
+        if self.game.inventory_screen.is_open:
+            return
         mouse_dx, mouse_dy = mouse.get_rel()
 
         if mouse_dx:
@@ -205,6 +208,8 @@ class Player(Camera):
         delta_time = min(self.game.delta_time * 0.001, 0.1)
         self.hurt_time = max(self.hurt_time - delta_time, 0.0)
         key_state = key.get_pressed()
+        if self.game.inventory_screen.is_open:
+            key_state = defaultdict(bool)  # As if no key was pressed
 
         speed = WALK_SPEED
         if key_state[K_LSHIFT] or key_state[K_RSHIFT]:

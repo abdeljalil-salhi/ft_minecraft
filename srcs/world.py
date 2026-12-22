@@ -6,7 +6,7 @@ from numpy import count_nonzero, ndarray, ones
 
 from meshes.chunk_mesh_builder import build_chunk_mesh
 from objects.chunk import Chunk
-from objects.texturing import FIRST_PLANT, Texture
+from objects.texturing import FIRST_PLANT
 from objects.voxels import build_voxels
 from settings import (
     CHUNK_SIZE,
@@ -301,15 +301,17 @@ class World:
         lx, ly, lz = x % CHUNK_SIZE, y % CHUNK_SIZE, z % CHUNK_SIZE
         return int(chunk.voxels[lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly])
 
+    @staticmethod
+    def is_inside(position: tuple) -> bool:
+        """The world is endless, but not vertically."""
+        return 0 <= position[1] < WORLD_HEIGHT * CHUNK_SIZE
+
     def remove_voxel(self, voxel_world_position: tuple) -> None:
         """Digs a voxel, and updates what is around it."""
         x, y, z = voxel_world_position
 
-        # The water next to the hole, or above, fills it
-        neighbors = ((x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1))
-        water = Texture.WATER.value
-        is_flooded = any(self.get_voxel(*n) == water for n in (*neighbors, (x, y + 1, z)))
-        self.set_voxel(voxel_world_position, water if is_flooded else 0)
+        # The server then makes the water flow in the hole
+        self.set_voxel(voxel_world_position, 0)
 
         # A plant can't stay without ground
         if self.get_voxel(x, y + 1, z) >= FIRST_PLANT:

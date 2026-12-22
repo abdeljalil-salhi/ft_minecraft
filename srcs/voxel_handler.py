@@ -3,7 +3,8 @@ from typing import TYPE_CHECKING
 from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
-from objects.texturing import Texture, is_solid
+from objects.items import Item, get_drops
+from objects.texturing import FIRST_PLANT, SOILS, Texture, is_solid, is_water
 from settings import (
     CHUNK_AREA,
     CHUNK_SIZE,
@@ -34,13 +35,14 @@ class VoxelHandler:
 
         # 0: Remove voxel, 1: Add voxel
         self.interaction_mode = 0
-        self.new_voxel_id = self.inventory.get_selected_item()
+        self.new_voxel_id = self.inventory.get_selected_voxel()
 
     def update(self) -> None:
         self.ray_cast()
-        self.new_voxel_id = self.inventory.get_selected_item()
+        self.new_voxel_id = self.inventory.get_selected_voxel()
 
-    def ray_cast(self) -> bool:
+    def ray_cast(self, stops_on_source: bool = False) -> bool:
+        """Finds the first voxel in front of the player."""
         eye_position = self.game.player.position + dvec3(0, EYE_HEIGHT, 0)
         x1, y1, z1 = eye_position
         x2, y2, z2 = eye_position + dvec3(self.game.player.forward) * MAX_RAY_DISTANCE
@@ -66,7 +68,10 @@ class VoxelHandler:
             result = self.get_voxel_id(voxel_world_position=current_voxel_position)
 
             # Look through the water, but plants can be picked
-            if result[0] not in (0, Texture.WATER.value):
+            is_source = result[0] == Texture.WATER.value
+            if result[0] and (
+                not is_water(result[0]) or (is_source and stops_on_source)
+            ):
                 (
                     self.voxel_id,
                     self.voxel_index,
@@ -117,20 +122,26 @@ class VoxelHandler:
             if chunk is None or is_solid(voxel_id) or self.new_voxel_id == 0:
                 return
 
+            # The plants need some soil
+            ground = self.world.get_voxel(position.x, position.y - 1, position.z)
+            if self.new_voxel_id >= FIRST_PLANT and ground not in SOILS:
+                return
+
             # The player can't be walled in by its own voxel
-            if self.game.player.is_touching_voxel(position):
+            if is_solid(self.new_voxel_id) and self.game.player.is_touching_voxel(position):
                 return
 
             self.game.mixer.play("put", volume=0.5)
             self.world.set_voxel(tuple(position), self.new_voxel_id)
             self.inventory.use_selected_item()
-            self.new_voxel_id = self.inventory.get_selected_item()
+            self.new_voxel_id = self.inventory.get_selected_voxel()
 
     def remove_voxel(self) -> None:
         if self.voxel_id:
             self.game.mixer.play("harvest", volume=0.5)
             self.world.remove_voxel(tuple(self.voxel_world_position))
-            self.inventory.add(int(self.voxel_id))
+            for id, count in get_drops(int(self.voxel_id)):
+                self.inventory.add(id, count)
             # Already dug: don't pick it up twice with 2 clicks in the same frame
             self.voxel_id = 0
 
@@ -156,7 +167,65 @@ class VoxelHandler:
             return voxel_id, voxel_index, voxel_local_position, chunk
         return 0, None, None, None
 
+    def use_item(self) -> bool:
+        """
+        Uses the selected item, if it's not a voxel.
+
+        Returns:
+            bool: False if there is nothing to use: the left click then digs as usual.
+        """
+        item = self.inventory.get_selected_item()
+        network = self.game.network
+
+        if item == Item.BOW.value:
+            if self.inventory.remove(Item.ARROW.value, 1):
+                player = self.game.player
+                network.send({"type": "shoot", "yaw": player.yaw, "pitch": player.pitch})
+                self.game.mixer.play("bow", volume=0.7)
+            return True
+
+        if item == Item.BREAD.value:
+            if self.game.player.health < 20:
+                self.inventory.use_selected_item()
+                network.send({"type": "eat"})
+            return True
+
+        if item == Item.WATER_BUCKET.value and self.voxel_id:
+            position = tuple(self.voxel_world_position + self.voxel_normal)
+            if self.world.is_inside(position) and not is_solid(
+                self.world.get_voxel(*position)
+            ):
+                self.world.set_voxel(position, Texture.WATER.value)
+                self.inventory.replace_selected_item(Item.BUCKET.value)
+                self.game.mixer.play("splash", volume=0.4)
+            return True
+
+        if item == Item.BUCKET.value:
+            # Only a source can be taken, the flowing water comes from it
+            self.ray_cast(stops_on_source=True)
+            if self.voxel_id == Texture.WATER.value:
+                self.world.set_voxel(tuple(self.voxel_world_position), 0)
+                self.inventory.replace_selected_item(Item.WATER_BUCKET.value)
+                self.game.mixer.play("splash", volume=0.4)
+                self.voxel_id = 0
+                return True
+            self.ray_cast()
+            return False
+
+        if item == Item.SEEDS.value and self.voxel_id in SOILS:
+            x, y, z = self.voxel_world_position
+            above = self.world.get_voxel(x, y + 1, z)
+            if above == 0 or above == Texture.TALL_GRASS.value:
+                self.world.set_voxel((x, y, z), Texture.FARMLAND.value)
+                self.world.set_voxel((x, y + 1, z), Texture.WHEAT_0.value)
+                self.inventory.use_selected_item()
+                self.game.mixer.play("put", volume=0.5)
+                return True
+        return False
+
     def set_voxel(self) -> None:
+        if self.use_item():
+            return
         if self.interaction_mode:
             self.add_voxel()
         else:

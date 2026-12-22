@@ -6,8 +6,10 @@ from moderngl import Texture as Image
 from pygame import SRCALPHA, Rect, Surface, draw, image, transform
 
 from meshes.hud_item_mesh import HUDItemMesh
-from objects.icons import CUBE, HEART, PICKAXE, create_icon
-from objects.texturing import FIRST_PLANT, Texture
+from objects.icons import CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
+from objects.inventory import HOTBAR_SIZE
+from objects.items import ITEM_IDS, Item, get_name
+from objects.texturing import FIRST_PLANT
 from srcs.biomes import Biome, get_column
 
 if TYPE_CHECKING:
@@ -106,7 +108,12 @@ class HUD:
         if voxel_id in self.item_images:
             return self.item_images[voxel_id]
 
-        if voxel_id >= FIRST_PLANT:
+        if voxel_id in ITEM_IDS:
+            rows, colors = ITEM_ICONS[Item(voxel_id).name]
+            icon = create_icon(rows, 1, colors)
+            icon = transform.scale(icon, (ICON_SIZE, ICON_SIZE))
+            result = self.game.textures.create_image(icon)
+        elif voxel_id >= FIRST_PLANT:
             # The plants are flat: use their texture (the middle column is the side)
             atlas = image.load("assets/textures.png")
             size = atlas.get_width() // 3
@@ -161,13 +168,16 @@ class HUD:
     def render_slot(self, x: float, y: float, slot: "Slot | None") -> None:
         """Renders a square of the inventory, with what it contains."""
         self.render_image(x, y, self.slot_image)
-        if slot is None:
-            return
+        if slot:
+            self.render_item(x, y, slot)
+
+    def render_item(self, x: float, y: float, slot: "Slot", opacity: float = 1.0) -> None:
+        """Renders the content of a slot."""
         offset = (SLOT_SIZE - ICON_SIZE) / 2
-        self.render_image(x + offset, y + offset, self.get_item_image(slot.voxel_id))
+        self.render_image(x + offset, y + offset, self.get_item_image(slot.voxel_id), opacity)
         if slot.count > 1:
             number = self.game.textures.get_text(str(slot.count))
-            self.render_image(x + SLOT_SIZE - number.width - 3, y + 1, number)
+            self.render_image(x + SLOT_SIZE - number.width - 3, y + 1, number, opacity)
 
     # ---------------------------------------------------------------- Elements
 
@@ -197,12 +207,12 @@ class HUD:
         """Renders the slots, the health, and the selected voxel and mode."""
         inventory = self.game.inventory
         step = SLOT_SIZE + SLOT_SPACING
-        width = len(inventory.slots) * step - SLOT_SPACING
+        width = HOTBAR_SIZE * step - SLOT_SPACING
         left = (self.width - width) // 2
         y = MARGIN + 6
         self.render_panel(left - 6, y - 6, width + 12, SLOT_SIZE + 12)
 
-        for i, slot in enumerate(inventory.slots):
+        for i, slot in enumerate(inventory.slots[:HOTBAR_SIZE]):
             self.render_slot(left + i * step, y, slot)
         self.render_image(
             left + inventory.selected_slot * step - 4, y - 4, self.selection_image
@@ -230,8 +240,9 @@ class HUD:
             self.name_end = self.game.time + NAME_TIME
         remaining = self.name_end - self.game.time
         if voxel_id and remaining > 0:
-            name = Texture(voxel_id).name.replace("_", " ").capitalize()
-            self.render_text(self.width / 2, y + 40, name, 30, min(remaining * 2, 1))
+            self.render_text(
+                self.width / 2, y + 40, get_name(voxel_id), 30, min(remaining * 2, 1)
+            )
 
     def render_crosshair(self) -> None:
         """Renders a cross in the center of the screen, visible on any background."""
@@ -335,6 +346,7 @@ class HUD:
             f"[T] Textures: {on_off(self.game.textures_enabled)}\n"
             f"[H] Shading: {self.game.shading_mode}\n"
             f"[Tab] Players: {len(self.game.scene.entities.players)}\n"
+            f"[C] Inventory\n"
             f"[F3] Hide"
         )
 

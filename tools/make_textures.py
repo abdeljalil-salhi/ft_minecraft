@@ -6,6 +6,7 @@ Each row of the image is a block, with 3 squares: bottom, sides, top.
 The first 15 rows were drawn by hand and are never modified.
 """
 
+from math import sin
 from random import Random
 from pygame import Rect, Surface, SRCALPHA, image, transform
 
@@ -109,6 +110,85 @@ def tall_grass() -> list[Surface]:
     return [surface] * 3
 
 
+def bricks(color: tuple, mortar: tuple, height: int) -> list[Surface]:
+    """Rows of bricks, each one being moved by half a brick."""
+    surface = noisy(color, 10)
+    for y in range(PIXELS):
+        for x in range(PIXELS):
+            shift = 4 if (y // height) % 2 else 0
+            if y % height == height - 1 or (x + shift) % 8 == 7:
+                surface.set_at((x, y), mortar)
+    return [surface] * 3
+
+
+def cobblestone() -> list[Surface]:
+    """Each pixel has the color of the closest point: it makes irregular stones."""
+    points = [(rng.uniform(0, 16), rng.uniform(0, 16), rng.randint(96, 150)) for _ in range(14)]
+    surface = Surface((PIXELS, PIXELS), SRCALPHA)
+    for x in range(PIXELS):
+        for y in range(PIXELS):
+            distances = []
+            for px, py, shade in points:
+                # Continues on the other side, to not see the border between 2 voxels
+                dx, dy = abs(px - x), abs(py - y)
+                distance = min(dx, 16 - dx) ** 2 + min(dy, 16 - dy) ** 2
+                distances.append((distance**0.5, shade))
+            (first, shade), (second, _) = sorted(distances)[:2]
+            if second - first < 0.8:
+                shade = 72  # Between 2 stones
+            surface.set_at((x, y), [shade + rng.randint(-6, 6)] * 3)
+    return [surface] * 3
+
+
+def farmland() -> list[Surface]:
+    top = noisy((92, 62, 38), 8)
+    for x in range(0, PIXELS, 4):
+        for y in range(PIXELS):
+            top.set_at((x, y), (62, 40, 24))
+    return [existing(3, 0), existing(3, 1), top]
+
+
+def hay() -> list[Surface]:
+    side = noisy((206, 170, 58), 20)
+    for x in range(PIXELS):
+        for y in (3, 4, 11, 12):
+            side.set_at((x, y), (150, 52, 36))
+    return [noisy((196, 160, 60), 26), side, noisy((196, 160, 60), 26)]
+
+
+def metal_block(color: tuple) -> list[Surface]:
+    surface = noisy(color, 5)
+    light = [min(c + 30, 255) for c in color]
+    dark = [max(c - 50, 0) for c in color]
+    for i in range(PIXELS):
+        surface.set_at((i, 0), light)
+        surface.set_at((0, i), light)
+        surface.set_at((i, PIXELS - 1), dark)
+        surface.set_at((PIXELS - 1, i), dark)
+    return [surface] * 3
+
+
+def wheat(height: int, color: tuple) -> list[Surface]:
+    surface = Surface((PIXELS, PIXELS), SRCALPHA)
+    for x in range(1, PIXELS, 2):
+        for i in range(max(height + rng.randint(-2, 1), 1)):
+            shade = 0.6 + 0.4 * i / height
+            pixel = [int(c * shade) for c in color]
+            surface.set_at((x, PIXELS - 1 - i), pixel)
+            if i > height * 0.6 and x + 1 < PIXELS and i % 2:
+                surface.set_at((x + 1, PIXELS - 1 - i), pixel)
+    return [surface] * 3
+
+
+def portal() -> list[Surface]:
+    surface = Surface((PIXELS, PIXELS), SRCALPHA)
+    for x in range(PIXELS):
+        for y in range(PIXELS):
+            wave = int(38 * sin(x * 0.8 + 2 * sin(y * 0.5)))
+            surface.set_at((x, y), (120 + wave, 40, 200 + wave))
+    return [surface] * 3
+
+
 STEM = {"s": (62, 120, 40), "l": (80, 150, 52)}
 FLOWER = ".pp. pccp pccp .pp. .s.. .sl. ls.. .s.. .s.."
 
@@ -130,7 +210,20 @@ BLOCKS = [
     wood((214, 212, 204), (52, 50, 48)),  # Birch wood
     [noisy((38, 78, 44), 20)] * 3,  # Dark leaves
     [noisy((122, 160, 62), 24)] * 3,  # Birch leaves
-    [noisy((44, 98, 200), 8)] * 3,  # Water (the real one is assets/water.png)
+    cobblestone(),
+    bricks((128, 128, 130), (88, 88, 92), 8),  # Stone bricks
+    bricks((156, 78, 60), (190, 180, 168), 4),  # Bricks
+    farmland(),
+    [existing(3, 0), noisy((150, 128, 88), 10), noisy((168, 144, 98), 12)],  # Path
+    hay(),
+    metal_block((214, 216, 222)),  # Iron block
+    metal_block((104, 226, 220)),  # Diamond block
+    [noisy((112, 46, 46), 22)] * 3,  # Netherrack
+    [noisy((26, 20, 40), 9)] * 3,  # Obsidian
+    [noisy((236, 188, 98), 36)] * 3,  # Glowstone
+    [noisy((82, 64, 52), 12)] * 3,  # Soul sand
+    # Water, then flowing water (the real texture is assets/water.png)
+    *[[noisy((44, 98, 200), 8)] * 3 for _ in range(8)],
     tall_grass(),
     plant(FLOWER, {"p": (214, 44, 40), "c": (60, 20, 20), **STEM}),  # Red flower
     plant(FLOWER, {"p": (250, 218, 60), "c": (220, 150, 30), **STEM}),  # Yellow flower
@@ -147,6 +240,15 @@ BLOCKS = [
         "b.....b. .b..b.b. .bb..b.b ..bb.bb. b..bbb.. .b.bb... ..bbb... ...bb... ...bb...",
         {"b": (124, 86, 46)},
     ),  # Dead bush
+    plant(
+        "..gg.. .gGGg. gGgGgg gggGgg .gsgg. ..ss.. ..ss.. ..ss..",
+        {"g": (70, 140, 50), "G": (110, 180, 70), "s": (110, 76, 42)},
+    ),  # Sapling
+    wheat(3, (90, 160, 50)),
+    wheat(6, (110, 170, 50)),
+    wheat(10, (160, 175, 60)),
+    wheat(13, (222, 184, 70)),  # Ripe
+    portal(),
 ]
 
 result = Surface((SIZE * 3, SIZE * (HAND_DRAWN + len(BLOCKS))), SRCALPHA)
