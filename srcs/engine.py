@@ -106,8 +106,11 @@ class Engine:
 
     @cache
     def get_window_resolution(self) -> tuple[int, int]:
-        w, h = display.get_surface().get_size()
-        return w, h
+        """
+        The real size, in pixels. It can be different from WINDOW_RESOLUTION: in
+        fullscreen, the system chooses the closest size that the screen supports.
+        """
+        return self.context.screen.size
 
     def show_loading_screen(self) -> None:
         """Displayed until the chunks around the player are ready."""

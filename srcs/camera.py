@@ -1,3 +1,4 @@
+from math import atan, tan
 from typing import TYPE_CHECKING
 from glm import (
     vec3,
@@ -15,8 +16,8 @@ from glm import (
 
 from settings import (
     GO_THROUGH,
+    HORIZONTAL_FOV,
     VERTICAL_FOV,
-    ASPECT_RATIO,
     NEAR,
     FAR,
     PITCH_LIMIT,
@@ -41,7 +42,9 @@ class Camera(Body):
     The collisions are in `Body`.
     """
 
-    def __init__(self, position: float, yaw: float, pitch: float) -> None:
+    def __init__(
+        self, position: float, yaw: float, pitch: float, aspect_ratio: float
+    ) -> None:
         """
         Initialize the camera with a position and rotation angles.
 
@@ -49,6 +52,7 @@ class Camera(Body):
             position (float): Initial position of the camera.
             yaw (float): Initial yaw angle in degrees.
             pitch (float): Initial pitch angle in degrees.
+            aspect_ratio (float): Width of the window divided by its height.
         """
         super().__init__(position, PLAYER_WIDTH, PLAYER_HEIGHT)
         self.yaw = radians(yaw)
@@ -58,7 +62,13 @@ class Camera(Body):
         self.right = vec3(1.0, 0.0, 0.0)
         self.forward = vec3(0.0, 0.0, -1.0)
 
-        self.matrix_projection = perspective(VERTICAL_FOV, ASPECT_RATIO, NEAR, FAR)
+        # Half of what is visible at a distance of 1. If the window doesn't have the
+        # expected shape, we see more on one side, instead of an image that is stretched
+        self.tan_y = max(tan(VERTICAL_FOV / 2), tan(HORIZONTAL_FOV / 2) / aspect_ratio)
+        self.tan_x = self.tan_y * aspect_ratio
+        self.matrix_projection = perspective(
+            2 * atan(self.tan_y), aspect_ratio, NEAR, FAR
+        )
         self.matrix_view = mat4()
 
         self.frustum = Frustum(self)

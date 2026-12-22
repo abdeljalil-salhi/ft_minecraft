@@ -75,7 +75,7 @@ class Player(Camera):
         """
         self.game = game
         self.window_x, self.window_y = game.get_window_resolution()
-        super().__init__(position, yaw, pitch)
+        super().__init__(position, yaw, pitch, self.window_x / self.window_y)
 
         self.is_flying = False
         self.is_on_ground = False

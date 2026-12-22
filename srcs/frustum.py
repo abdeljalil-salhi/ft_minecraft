@@ -1,9 +1,9 @@
 from typing import TYPE_CHECKING
 from glm import dot, vec3
-from math import cos, tan
+from math import hypot
 
 from objects.chunk import Chunk
-from settings import CHUNK_SPHERE_RADIUS, FAR, HORIZONTAL_FOV, NEAR, VERTICAL_FOV
+from settings import CHUNK_SPHERE_RADIUS, FAR, NEAR
 
 
 if TYPE_CHECKING:
@@ -16,10 +16,10 @@ class Frustum:
 
         # Precompute factors used for horizontal and vertical plane checks
         # These are used to scale the bounding sphere check relative to the frustum angle
-        self.factor_x = 1.0 / cos(half_x := HORIZONTAL_FOV * 0.5)
-        self.tan_x = tan(half_x)
-        self.factor_y = 1.0 / cos(half_y := VERTICAL_FOV * 0.5)
-        self.tan_y = tan(half_y)
+        # (the factors are 1 / cos(angle), computed from the tangents)
+        self.tan_x, self.tan_y = camera.tan_x, camera.tan_y
+        self.factor_x = hypot(1, self.tan_x)
+        self.factor_y = hypot(1, self.tan_y)
 
     def is_on_frustum(self, chunk: "Chunk") -> bool:
         # Vector from camera to chunk center
