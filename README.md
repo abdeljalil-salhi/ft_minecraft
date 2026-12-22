@@ -49,6 +49,16 @@ world. The zombies and the creepers come out at night, and the zombies burn in t
 except in the water or under a roof. The villagers are only outside during the day. The time
 doesn't exist in the Nether.
 
+## Light
+
+The caves and the houses are dark. A **torch** (1 coal and 1 stick give 4 of them) can be put
+on the ground or on a wall, lights 14 voxels around, and also works in the hand. It falls when
+the voxel that holds it is removed. The glowstone and the portals shine too.
+
+The light goes from voxel to voxel and loses 1 level each time (`meshes/light.py`). The one of
+the sky and the one of the torches are separate: only the first one changes with the hour. The
+monsters also appear in the deep caves during the day, but never close to a torch.
+
 ## Items
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,

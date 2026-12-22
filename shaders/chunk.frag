@@ -14,6 +14,7 @@ uniform sampler2D unit_no_texture;
 // Texture sampler for texture array
 uniform sampler2DArray unit_texture_array;
 #include horizon.glsl
+#include light.glsl
 // Distance where the chunks stop being loaded, hidden by the fog
 uniform float render_distance;
 // Set when the camera is under the water
@@ -29,6 +30,7 @@ in vec3 voxel_color;              // Color derived from voxel_id hashing
 in vec2 uv;                       // UV coordinates for sampling the texture
 in float shading;                 // Baked AO
 in vec3 relative_position;        // Position from the camera, in the world's axes
+in vec2 light_levels;             // Of the sky, and of the voxels that shine
 
 // Interpolated values from the geometry shader
 flat in int voxel_id;  // Unique identifier for voxel type (used for hashing color)
@@ -131,11 +133,16 @@ void main()
     vec3 normal = normals[face_id];
     if (shading_mode != 0)
     {
-        float sun = max(dot(normal, sun_direction), 0.0);
+        float sky_level = get_sky_level(light_levels.x);
+        float sun = max(dot(normal, sun_direction), 0.0) * get_sun_access(sky_level);
         if (sun > 0.0)
             sun *= get_sun_light(normal);
         // The sky lights the top of the voxels more than the sides and the bottom
-        vec3 light = sky_light * (0.8 + 0.2 * normal.y + 0.06 * normal.x) + sun_light * sun;
+        vec3 light = sky_light * (0.8 + 0.2 * normal.y + 0.06 * normal.x);
+        light = light * get_brightness(sky_level) + sun_light * sun;
+        light = add_torch_light(light, light_levels.y, relative_position);
+        if (light_levels.y > 0.99)
+            light = vec3(1.0);  // The voxel itself shines
         texture_color *= light;
     }
     texture_color *= shading;

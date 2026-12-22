@@ -11,11 +11,15 @@ from objects.texturing import (
     SUN_LIGHT,
     UNDERWATER_DISTANCE,
 )
+from objects.texturing import Texture as VoxelTexture
 from settings import CHUNK_SIZE, SSAO_SAMPLES
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
     from meshes.hud_item_mesh import HUDItemMesh
+
+
+TORCH_ID = VoxelTexture.TORCH.value
 
 
 class Shader:
@@ -160,6 +164,7 @@ class Shader:
         shader["shadows_enabled"] = False
         shader["skybox_color"].write(SKYBOX_COLOR)
         shader["sunset"] = 0.0
+        shader["held_level"] = 0.0
         # The items are always lit like during the day
         self.set_light(SUN_DIRECTION, SUN_LIGHT, SKY_LIGHT)
 
@@ -235,6 +240,12 @@ class Shader:
         for shader in (self.chunk, self.water, self.entity, self.model):
             shader["render_distance"] = distance * CHUNK_SIZE
 
+    def set_light_levels(self, min_sky_level: float, held_level: float) -> None:
+        """See light.glsl."""
+        for shader in (self.chunk, self.water, self.entity, self.model):
+            shader["min_sky_level"] = min_sky_level
+            shader["held_level"] = held_level
+
     def update(self) -> None:
         """
         Update the shader program if needed.
@@ -277,11 +288,13 @@ class Shader:
 
         with open(f"shaders/{fragment_name or shader_name}.frag", "r") as f:
             fragment_shader = f.read()
-        # A common part of several shaders
-        with open("shaders/horizon.glsl", "r") as f:
-            fragment_shader = fragment_shader.replace("#include horizon.glsl", f.read())
+        # The common parts of several shaders
+        for name in ("horizon.glsl", "light.glsl"):
+            with open(f"shaders/{name}", "r") as f:
+                fragment_shader = fragment_shader.replace(f"#include {name}", f.read())
         # The size of an array has to be written in the shader itself
         fragment_shader = fragment_shader.replace("SSAO_SAMPLES", str(SSAO_SAMPLES))
+        vertex_shader = vertex_shader.replace("TORCH_ID", str(TORCH_ID))
 
         return self.context.program(
             vertex_shader=vertex_shader, fragment_shader=fragment_shader

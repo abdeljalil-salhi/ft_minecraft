@@ -11,6 +11,7 @@ from settings import (
     EYE_HEIGHT,
     MAX_RAY_DISTANCE,
 )
+from srcs.torches import can_hold_torch
 
 
 if TYPE_CHECKING:
@@ -126,6 +127,11 @@ class VoxelHandler:
             ground = self.world.get_voxel(position.x, position.y - 1, position.z)
             is_plant = FIRST_PLANT <= self.new_voxel_id < Texture.PORTAL.value
             if is_plant and ground not in SOILS:
+                return
+
+            if self.new_voxel_id == Texture.TORCH.value and not can_hold_torch(
+                self.world, *position
+            ):
                 return
 
             # The player can't be walled in by its own voxel

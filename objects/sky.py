@@ -131,6 +131,7 @@ class Sky:
             program["sun_direction"].write(self.light_direction)
             program["sun_tint"].write(self.sun_tint)
             program["sky_tint"].write(self.sky_tint)
+        shader.set_light_levels(float(self.is_nether), self.game.scene.hand.get_light())
         shader.water["water_tint"].write(self.water_tint)
         shader.clouds["cloud_color"].write(self.cloud_color)
 

@@ -1,7 +1,7 @@
 from random import Random
 from typing import TYPE_CHECKING
 
-from glm import mat4
+from glm import mat4, vec2
 from numpy import array
 from pygame import Rect, Surface, image, transform
 
@@ -13,7 +13,7 @@ from objects.icons import (
     create_icon,
 )
 from objects.items import ITEM_IDS, Item
-from objects.texturing import FIRST_PLANT
+from objects.texturing import FIRST_PLANT, LIGHTS
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -46,11 +46,14 @@ class ModelMesh:
         self.atlas = image.load("assets/textures.png")
         self.vaos = {}  # Each model is built the first time that it's drawn
 
-    def draw(self, model: int | str, matrix: mat4, red: float = 0.0) -> None:
+    def draw(
+        self, model: int | str, matrix: mat4, light: vec2, red: float = 0.0
+    ) -> None:
         """
         Args:
             model (int | str): Id of a voxel or an item, ARM, BOW...
             matrix (mat4): Places the model, relatively to the camera.
+            light (vec2): Levels at its position (see `World.get_light`).
             red (float): 1 when hurt, -1 to be white instead.
         """
         if model not in self.vaos:
@@ -60,6 +63,8 @@ class ModelMesh:
             )
         self.shader["matrix_model"].write(matrix)
         self.shader["model_red"] = red
+        # What shines has its own light
+        self.shader["model_light"] = (1, 1) if model in LIGHTS else tuple(light)
         self.vaos[model].render()
 
     def build(self, model: int | str) -> list:

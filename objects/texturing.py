@@ -86,12 +86,28 @@ class Texture(Enum):
     WHEAT_2 = 62
     WHEAT_3 = 63
     PORTAL = 64
+    TORCH = 65
 
 
 # The voxels from this one are not solid: they don't hide the faces behind them, and the
 # player can go through them
 FIRST_NON_SOLID = Texture.WATER.value
 FIRST_PLANT = Texture.TALL_GRASS.value
+
+LEAVES = (
+    Texture.NORMAL_LEAVES.value,
+    Texture.OAK_LEAVES.value,
+    Texture.SAKURA_LEAVES.value,
+    Texture.DARK_LEAVES.value,
+    Texture.BIRCH_LEAVES.value,
+)
+
+# The voxels that shine, and how far (see meshes/light.py)
+LIGHTS = {
+    Texture.GLOWSTONE.value: 15,
+    Texture.TORCH.value: 14,
+    Texture.PORTAL.value: 11,
+}
 
 # Where the seeds and the saplings can be planted
 SOILS = (

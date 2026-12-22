@@ -282,6 +282,21 @@ def portal() -> list[Surface]:
     return [surface] * 3
 
 
+def torch() -> list[Surface]:
+    """Only 2 pixels wide: the rest is transparent (see `add_torch`)."""
+    side, end, bottom = (Surface((PIXELS, PIXELS), SRCALPHA) for _ in range(3))
+    flame = [(255, 246, 190), (255, 206, 84)]
+    stick = [(150, 112, 66), (118, 86, 50)]
+    for x in (7, 8):
+        for y in range(6, PIXELS):
+            colors = flame if y < 8 else stick
+            side.set_at((x, y), colors[(y if y < 8 else x + y // 3) % 2])
+        for y in (7, 8):
+            end.set_at((x, y), flame[0])
+            bottom.set_at((x, y), stick[1])
+    return [bottom, side, end]
+
+
 STEM = {"s": (62, 120, 40), "l": (80, 150, 52)}
 FLOWER = ".pp. pccp pccp .pp. .s.. .sl. ls.. .s.. .s.."
 
@@ -359,6 +374,7 @@ BLOCKS = [
     wheat(10, (160, 175, 60)),
     wheat(13, (222, 184, 70)),  # Ripe
     portal(),
+    torch(),
 ]
 
 result = Surface((SIZE * 3, SIZE * len(BLOCKS)), SRCALPHA)

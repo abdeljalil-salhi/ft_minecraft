@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from glm import cross, inverse, length, mat3, mat4, normalize, rotate, scale, translate, vec3
 
+from meshes.light import MAX_LIGHT
 from meshes.model_mesh import (
     ARM,
     ARM_LENGTH,
@@ -13,7 +14,7 @@ from meshes.model_mesh import (
 )
 from objects.entities import SWING_TIME
 from objects.items import ITEM_IDS, Item
-from objects.texturing import FIRST_PLANT
+from objects.texturing import FIRST_PLANT, LIGHTS
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -41,6 +42,10 @@ class Hand:
         self.draw_time: float | None = None  # Since the string is pulled
         self.sway = vec3(0)  # The hand is a bit late when the camera turns
         self.previous_view = game.player.yaw, game.player.pitch
+
+    def get_light(self) -> float:
+        """Light that we carry, between 0 and 1."""
+        return LIGHTS.get(self.item, 0) / MAX_LIGHT
 
     # ---------------------------------------------------------------- Bow
 
@@ -146,7 +151,8 @@ class Hand:
         self.draw(self.item, scale(matrix, vec3(pixel)))
 
     def draw(self, model: int | str, matrix: mat4) -> None:
-        self.mesh.draw(model, self.camera * matrix, self.red)
+        light = self.game.scene.entities.body.light
+        self.mesh.draw(model, self.camera * matrix, light, self.red)
 
     def draw_arm(self, movement: mat4, hand: vec3, shoulder: vec3) -> None:
         # The columns of a matrix are its axes. Y goes from the hand to the shoulder

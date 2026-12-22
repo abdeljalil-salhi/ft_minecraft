@@ -1,6 +1,7 @@
 #version 330 core
 
 layout (location = 0) in uint packed_data;
+layout (location = 1) in uint light;  // See `get_lights` in meshes/chunk_mesh_builder.py
 
 // Unpacked attributes
 int x, y, z;           // Voxel position
@@ -23,6 +24,7 @@ out vec3 voxel_color;              // Final color for this voxel
 out vec2 uv;                       // UV coordinate for this vertex
 out float shading;                 // Baked AO
 out vec3 relative_position;        // Position from the camera, in the world's axes
+out vec2 light_levels;             // Of the sky, and of the voxels that shine: 0 to 1
 
 
 // Ambient Occlusion brightness levels (0 = darkest, 3 = brightest)
@@ -93,6 +95,30 @@ void unpack(uint packed_data)
     flip_id = int(packed_data & g_mask);                        // Last 1 bit for flip_id
 }
 
+// Direction of each face
+const vec3 directions[6] = vec3[6](
+    vec3(0, 1, 0), vec3(0, -1, 0), vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 0, -1), vec3(0, 0, 1)
+);
+
+// Makes a torch from the faces of a full voxel: a box of 2 x 10 x 2 pixels. The rest of
+// their texture is transparent
+vec3 get_torch_position(vec3 position)
+{
+    int wall = int((light >> 16u) & 7u);  // Direction of the wall that holds it, or 0
+    float height = float((light >> 19u) & 1u);
+    if (face_id == 0)
+    {
+        height = 10.0 / 16.0;
+        position.y -= 6.0 / 16.0;
+    }
+    else if (face_id > 1)
+        position -= directions[face_id] * 7.0 / 16.0;
+    // Its bottom touches the wall, and its top is further
+    if (wall != 0)
+        position += directions[wall] * (0.48 - 0.4 * height) + vec3(0.0, 0.2, 0.0);
+    return position;
+}
+
 void main()
 {
     // Decode packed data
@@ -100,6 +126,9 @@ void main()
 
     // Construct the 3D position of this vertex
     vec3 in_position = vec3(x, y, z);
+    if (voxel_id == TORCH_ID)
+        in_position = get_torch_position(in_position);
+    light_levels = vec2((light >> 8u) & 255u, light & 255u) / 240.0;
 
     // Compute UV index:
     // - `gl_VertexID % 6`: gives the current vertex within a quad (0–5)

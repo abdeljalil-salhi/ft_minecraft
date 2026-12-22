@@ -20,8 +20,9 @@ class ChunkMesh(BaseMesh):
         self.context = game.context
         self.shader = shader
 
-        self.vbo_format = "1u4"
-        self.attrs = ("packed_data",)
+        # Each vertex has 2 numbers (see `pack_data`)
+        self.vbo_format = "1u4 1u4"
+        self.attrs = ("packed_data", "light")
         self.vbo = None
         self.other_vao = None  # See `render_with`
         self.triangles = 0
@@ -70,7 +71,7 @@ class ChunkMesh(BaseMesh):
         """Same as `render_faces` with another shader than its own (for the shadows)."""
         if self.other_vao is None:
             self.other_vao = self.context.vertex_array(
-                shader, [(self.vbo, self.vbo_format, *self.attrs)]
+                shader, [(self.vbo, "1u4 4x1", "packed_data")]  # Without the light
             )
         self.render_faces(visible, self.other_vao)
 

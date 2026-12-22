@@ -8,6 +8,7 @@ layout (location = 2) in vec2 in_uv;
 layout (location = 3) in mat4 in_model;
 layout (location = 7) in float in_texture;
 layout (location = 8) in float in_red;
+layout (location = 9) in vec2 in_light;  // Levels of the sky, and of the voxels that shine
 
 uniform mat4 matrix_projection;
 uniform mat4 matrix_view;
@@ -18,6 +19,7 @@ out vec3 relative_position;  // From the camera
 out vec3 model_color;  // Not used here: see model.vert
 flat out int layer;
 flat out float red;
+flat out vec2 light_levels;
 
 void main()
 {
@@ -39,5 +41,6 @@ void main()
     if (layer % 5 >= 3 && abs(in_normal.y) > 0.5)
         uv.y = in_normal.y > 0.0 ? 0.1 : 0.9;
     red = in_red;
+    light_levels = in_light;
     model_color = vec3(0.0);
 }

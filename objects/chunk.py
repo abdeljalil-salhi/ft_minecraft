@@ -17,6 +17,7 @@ class Chunk:
         self.position = position
 
         self.voxels: ndarray = None  # None until a worker has generated them
+        self.light: ndarray = None  # Of each voxel, known when the mesh is built
         self.is_empty = True
         self.cubes = 0  # Number of voxels that are not air
         self.mesh = ChunkMesh(self.game, self.game.shader.chunk)
@@ -28,9 +29,9 @@ class Chunk:
         self.center = self.origin + CHUNK_SIZE / 2
         self.is_on_frustum = self.game.player.frustum.is_on_frustum
 
-    def upload(self, vertices: tuple[ndarray, ndarray, ndarray]) -> None:
+    def upload(self, result: tuple[ndarray, ndarray, ndarray, ndarray]) -> None:
         """Sends the result of `build_chunk_mesh` to the GPU."""
-        chunk_vertices, water_vertices, face_starts = vertices
+        chunk_vertices, water_vertices, face_starts, self.light = result
         self.mesh.upload(chunk_vertices, face_starts)
         self.water_mesh.upload(water_vertices)
 

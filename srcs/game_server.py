@@ -9,7 +9,7 @@ from traceback import print_exc
 from glm import dvec3, length, normalize
 from numpy import ndarray
 
-from objects.texturing import FIRST_PLANT, Texture, is_solid, is_water
+from objects.texturing import FIRST_PLANT, LEAVES, Texture, is_solid, is_water
 from settings import (
     CHUNK_SIZE,
     DAY_LENGTH,
@@ -34,6 +34,7 @@ from srcs.protocol import (
 )
 from srcs.save import Save
 from srcs.tnt import TNT_FUSE, Tnt
+from srcs.torches import get_alone_torches, is_lit
 from srcs.villages import is_village_position
 from srcs.water import WaterFlow
 from srcs.web_map import WebMap
@@ -50,6 +51,8 @@ MONSTERS_PER_PLAYER = 5
 SPAWN_PERIOD = 3.0  # In seconds
 SPAWN_DISTANCES = (22.0, 42.0)
 DESPAWN_DISTANCE = 80.0
+SAFE_LIGHT = 8  # No monster appears where the torches give this level (from 0 to 15)
+CAVE_DEPTH = 8  # Under the ground, from this depth, it's always the night
 HIDDEN_DISTANCE = 28.0  # Further, those who should not be out at this hour disappear
 BURNING_SUN_HEIGHT = 0.12  # The zombies burn when the sun is above this height
 BURNING_DAMAGE = 3  # Every second
@@ -516,6 +519,8 @@ class GameServer:
                         voxels.append([*position, 0])
         if voxels:
             self.edit_voxels(voxels)
+            torches = {t for x, y, z, _ in voxels for t in get_alone_torches(self.world, x, y, z)}
+            self.edit_voxels([[*position, 0] for position in torches])
 
         def get_damage(position: dvec3) -> int:
             distance = length(position + dvec3(0, 0.9, 0) - center)
@@ -682,7 +687,8 @@ class GameServer:
 
         # On the highest voxel, but not in the water or on a tree
         y = WORLD_HEIGHT * CHUNK_SIZE - 1
-        if is_nether(x):  # Not above the ceiling
+        is_in_cave = self.is_underground(player.position)
+        if is_in_cave or is_nether(x):  # Around the player, not above the ceiling
             y = floor(min(max(player.position.y + 6, 12), 100))
             while y > 0 and self.world.get_voxel(x, y, z) != 0:
                 y -= 1
@@ -692,32 +698,38 @@ class GameServer:
         if ground >= FIRST_PLANT:
             y -= 1
             ground = self.world.get_voxel(x, y, z)
-        leaves = (
-            Texture.NORMAL_LEAVES.value,
-            Texture.OAK_LEAVES.value,
-            Texture.SAKURA_LEAVES.value,
-            Texture.DARK_LEAVES.value,
-            Texture.BIRCH_LEAVES.value,
-        )
-        if not is_solid(ground) or ground in leaves:
+        if not is_solid(ground) or ground in LEAVES:
+            return
+        position = dvec3(x + 0.5, y + 1, z + 0.5)
+        if is_in_cave and not self.is_underground(position):
             return
 
-        is_dark = is_night(self.time) or is_nether(x)
+        is_dark = is_in_cave or is_night(self.time) or is_nether(x)
         if is_village_position(self.world.seed, x, z) and not is_dark:
             kind = Kind.VILLAGER
         elif is_dark:
             kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
         else:
             return  # Nothing dangerous appears during the day
-        position = dvec3(x + 0.5, y + 1, z + 0.5)
+        if kind != Kind.VILLAGER and is_lit(self.world, x, y + 1, z, SAFE_LIGHT):
+            return
         self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
         self.next_id += 1
 
     def is_kind_out(self, monster: Monster) -> bool:
-        """The villagers live during the day, and the others at night or in the Nether."""
-        if is_nether(monster.position.x):
+        """The villagers live during the day, and the others at night or where it's dark."""
+        if is_nether(monster.position.x) or self.is_underground(monster.position):
             return True
         return is_night(self.time) != (monster.kind == Kind.VILLAGER)
+
+    def is_underground(self, position: dvec3) -> bool:
+        """Is it a cave, deep enough to be dark? Only looks at the generated terrain."""
+        x, y, z = (floor(axis) for axis in position)
+        return (
+            not is_nether(x)
+            and y < get_column(self.world.seed, x, z)[0] - CAVE_DEPTH
+            and any(is_solid(self.world.get_voxel(x, y + i, z)) for i in range(2, 60))
+        )
 
     def is_in_sun(self, position: dvec3) -> bool:
         """Is there nothing between this position and the sky, during the day?"""

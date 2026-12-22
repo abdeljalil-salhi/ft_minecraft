@@ -1,40 +1,43 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING
-from glm import dvec3
+from glm import dvec3, vec2
 from math import floor
 from numpy import count_nonzero, ndarray, ones
 
 from meshes.chunk_mesh_builder import build_chunk_mesh
+from meshes.light import LIGHT_MARGIN, LIGHT_SIZE, MAX_LIGHT, changes_light
 from objects.chunk import Chunk
-from objects.texturing import FIRST_PLANT
+from objects.texturing import FIRST_PLANT, Texture
 from objects.voxels import build_voxels
 from settings import (
     CHUNK_SIZE,
     MAX_JOBS,
     MAX_UPLOADS,
-    PADDED_SIZE,
     UNLOAD_MARGIN,
     WORKER_THREADS,
     WORLD_HEIGHT,
 )
+from srcs.torches import get_alone_torches
 from srcs.voxel_handler import VoxelHandler
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
 
-# For each side of a chunk: which slice of the padded array (see `World.get_padded_voxels`)
+# For each side of a chunk: which slice of its surroundings (see `World.get_surroundings`)
 # has to be filled, and with which slice of the neighbor on that side
-PADDED_SLICES = {
-    -1: slice(0, 1),
-    0: slice(1, CHUNK_SIZE + 1),
-    1: slice(CHUNK_SIZE + 1, PADDED_SIZE),
+SURROUNDING_SLICES = {
+    -1: slice(0, LIGHT_MARGIN),
+    0: slice(LIGHT_MARGIN, LIGHT_MARGIN + CHUNK_SIZE),
+    1: slice(LIGHT_MARGIN + CHUNK_SIZE, LIGHT_SIZE),
 }
 NEIGHBOR_SLICES = {
-    -1: slice(CHUNK_SIZE - 1, CHUNK_SIZE),
+    -1: slice(CHUNK_SIZE - LIGHT_MARGIN, CHUNK_SIZE),
     0: slice(0, CHUNK_SIZE),
-    1: slice(0, 1),
+    1: slice(0, LIGHT_MARGIN),
 }
 SIDES = (-1, 0, 1)
+
+TORCH = Texture.TORCH.value
 
 # Progress of the chunks (see `World.get_state`)
 MISSING, GENERATING, GENERATED, MESHING, READY = range(5)
@@ -181,7 +184,7 @@ class World:
             chunk.needs_mesh = False
             if not chunk.is_empty:
                 job = self.workers.submit(
-                    build_chunk_mesh, self.get_padded_voxels(position)
+                    build_chunk_mesh, self.get_surroundings(position)
                 )
                 self.mesh_jobs[position] = (job, chunk.version)
         self.positions_to_mesh = waiting
@@ -226,41 +229,47 @@ class World:
         return all(chunk is not None and chunk.voxels is not None for chunk in chunks)
 
     def has_neighbors(self, position: tuple) -> bool:
-        """Checks if the voxels of the chunk and of all the ones around are generated."""
+        """
+        Checks if the voxels of the chunk and of all the ones around are generated, up to
+        the sky: any of them can hide it.
+        """
         x, y, z = position
         for dx in SIDES:
             for dz in SIDES:
-                for cy in range(max(y - 1, 0), min(y + 2, WORLD_HEIGHT)):
+                for cy in range(max(y - 1, 0), WORLD_HEIGHT):
                     chunk = self.chunks.get((x + dx, cy, z + dz))
                     if chunk is None or chunk.voxels is None:
                         return False
         return True
 
-    def get_padded_voxels(self, position: tuple) -> ndarray:
+    def get_surroundings(self, position: tuple) -> ndarray:
         """
-        Copies the voxels of a chunk in a 3D array [y, z, x], with a border of 1 voxel
-        taken from the 26 chunks around it.
+        Copies the voxels of a chunk in a 3D array [y, z, x], with everything that can
+        change its light: LIGHT_MARGIN voxels on each side, and everything above it.
         """
-        # Filled with 1 (solid): what is missing, like under the world, hides the faces
-        padded = ones((PADDED_SIZE, PADDED_SIZE, PADDED_SIZE), dtype="uint8")
         x, y, z = position
+        above = (WORLD_HEIGHT - y) * CHUNK_SIZE  # From the bottom of the chunk
+        # Filled with 1 (solid): what is missing, like under the world, hides the faces
+        shape = (LIGHT_MARGIN + above + 1, LIGHT_SIZE, LIGHT_SIZE)
+        surroundings = ones(shape, dtype="uint8")
+        surroundings[-1] = 0  # Only air above the world
 
-        for dy in SIDES:
+        for cy in range(max(y - 1, 0), WORLD_HEIGHT):
+            if cy < y:
+                vertical, source = SURROUNDING_SLICES[-1], NEIGHBOR_SLICES[-1]
+            else:
+                start = LIGHT_MARGIN + (cy - y) * CHUNK_SIZE
+                vertical, source = slice(start, start + CHUNK_SIZE), NEIGHBOR_SLICES[0]
             for dz in SIDES:
                 for dx in SIDES:
-                    target = (PADDED_SLICES[dy], PADDED_SLICES[dz], PADDED_SLICES[dx])
-                    if y + dy >= WORLD_HEIGHT:
-                        padded[target] = 0  # Only air above the world
-                        continue
-
-                    chunk = self.chunks.get((x + dx, y + dy, z + dz))
+                    chunk = self.chunks.get((x + dx, cy, z + dz))
                     if chunk is None or chunk.voxels is None:
                         continue
                     voxels = chunk.voxels.reshape(CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE)
-                    padded[target] = voxels[
-                        NEIGHBOR_SLICES[dy], NEIGHBOR_SLICES[dz], NEIGHBOR_SLICES[dx]
-                    ]
-        return padded
+                    surroundings[
+                        vertical, SURROUNDING_SLICES[dz], SURROUNDING_SLICES[dx]
+                    ] = voxels[source, NEIGHBOR_SLICES[dz], NEIGHBOR_SLICES[dx]]
+        return surroundings
 
     def set_voxel(self, voxel_world_position: tuple, voxel_id: int) -> None:
         """Changes a voxel for everyone: immediately here, then on the server."""
@@ -273,7 +282,7 @@ class World:
         Changes voxels ([x, y, z, voxel id]) in this world only, and updates the meshes.
         The chunks that are not loaded will get their changes when they are.
         """
-        to_rebuild = set()
+        to_rebuild, to_light = set(), set()
         for wx, wy, wz, voxel_id in voxels:
             position = (wx // CHUNK_SIZE, wy // CHUNK_SIZE, wz // CHUNK_SIZE)
             lx, ly, lz = wx % CHUNK_SIZE, wy % CHUNK_SIZE, wz % CHUNK_SIZE
@@ -284,6 +293,14 @@ class World:
             if chunk is None or chunk.voxels is None or chunk.voxels[index] == voxel_id:
                 continue
             chunk.cubes += int(voxel_id != 0) - int(chunk.voxels[index] != 0)
+            if changes_light(chunk.voxels[index], voxel_id):
+                # Up to LIGHT_MARGIN voxels around, and everything under: it can hide the sky
+                to_light.update(
+                    ((wx + dx) // CHUNK_SIZE, cy, (wz + dz) // CHUNK_SIZE)
+                    for dx in (-LIGHT_MARGIN, LIGHT_MARGIN)
+                    for dz in (-LIGHT_MARGIN, LIGHT_MARGIN)
+                    for cy in range((wy + LIGHT_MARGIN) // CHUNK_SIZE + 1)
+                )
             chunk.voxels[index] = voxel_id
             chunk.is_empty = False
 
@@ -307,7 +324,18 @@ class World:
                 continue
             chunk.version += 1
             self.version += 1
-            chunk.upload(build_chunk_mesh(self.get_padded_voxels(position)))
+            chunk.upload(build_chunk_mesh(self.get_surroundings(position)))
+
+        # Only the light can change in the others. It's less visible if it takes a few more
+        # frames, so the workers do it, before the chunks that are further
+        for position in to_light - to_rebuild:
+            chunk = self.chunks.get(position)
+            if chunk is None or chunk.voxels is None or chunk.needs_mesh:
+                continue
+            chunk.version += 1  # Forget the job that may be running
+            chunk.needs_mesh = True
+            if self.distance(position) <= self.render_distance**2:
+                self.positions_to_mesh.insert(0, position)
 
     def get_voxel(self, x: int, y: int, z: int) -> int:
         """Returns the voxel at a world position (0 if it's not loaded)."""
@@ -316,6 +344,19 @@ class World:
             return 0
         lx, ly, lz = x % CHUNK_SIZE, y % CHUNK_SIZE, z % CHUNK_SIZE
         return int(chunk.voxels[lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly])
+
+    def get_light(self, position: dvec3) -> vec2:
+        """
+        Returns the levels of light at a world position: the one of the sky, and the one of
+        the voxels that shine. Both are between 0 and 1.
+        """
+        x, y, z = (floor(axis) for axis in position)
+        chunk = self.chunks.get((x // CHUNK_SIZE, y // CHUNK_SIZE, z // CHUNK_SIZE))
+        if chunk is None or chunk.light is None:
+            return vec2(1, 0)  # Like in the sky
+        lx, ly, lz = x % CHUNK_SIZE, y % CHUNK_SIZE, z % CHUNK_SIZE
+        light = int(chunk.light[lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly])
+        return vec2(light >> 4, light & 15) / MAX_LIGHT
 
     @staticmethod
     def is_inside(position: tuple) -> bool:
@@ -330,8 +371,14 @@ class World:
         self.set_voxel(voxel_world_position, 0)
 
         # A plant can't stay without ground
-        if self.get_voxel(x, y + 1, z) >= FIRST_PLANT:
+        above = self.get_voxel(x, y + 1, z)
+        if above >= FIRST_PLANT and above != TORCH:
             self.set_voxel((x, y + 1, z), 0)
+
+        # The torches that were held by this voxel fall in the inventory
+        for position in get_alone_torches(self, x, y, z):
+            self.set_voxel(position, 0)
+            self.game.inventory.add(TORCH, 1)
 
     def render(self) -> None:
         self.visible_chunks = [

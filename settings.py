@@ -35,8 +35,6 @@ CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE
 CHUNK_VOLUME = CHUNK_SIZE * CHUNK_AREA
 CHUNK_SPHERE_RADIUS = H_CHUNK_SIZE * sqrt(3.0)
 
-PADDED_SIZE = CHUNK_SIZE + 2  # A chunk with a border of 1 voxel on each side
-
 WORLD_HEIGHT = 3  # In chunks. The world has no limits on X and Z
 SEA_LEVEL = 40  # The voxels under this height are filled with water
 

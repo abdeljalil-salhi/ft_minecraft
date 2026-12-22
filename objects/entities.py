@@ -2,7 +2,7 @@ from math import exp, floor, hypot, pi, sin
 from random import random
 from typing import TYPE_CHECKING
 
-from glm import dvec3, mat4, rotate, scale, translate, vec3
+from glm import dvec3, mat4, rotate, scale, translate, vec2, vec3
 
 from meshes.entity_mesh import EntityMesh
 from meshes.model_mesh import BOW
@@ -14,6 +14,7 @@ from srcs.physics import get_ground
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
+    from srcs.world import World
 
 PLAYER, ZOMBIE, CREEPER, ARROW = 0, 1, 2, 3  # See `Kind` in srcs/monsters.py
 TNT = 100  # Lit, before its explosion
@@ -41,6 +42,7 @@ class Entity:
         self.target = dvec3(position)  # Last position received
         self.yaw = self.target_yaw = yaw
         self.pitch = 0.0
+        self.light = vec2(1, 0)  # See `World.get_light`
         self.item = 0  # Voxel or item in the hand of a player
         self.hand = mat4()  # Its position, updated by `get_parts`
         self.is_exploding = False
@@ -58,6 +60,11 @@ class Entity:
     def steps(self) -> int:
         """Number of steps since the beginning."""
         return int(self.walk / pi)
+
+    def update_light(self, world: "World", progress: float = 1.0) -> None:
+        # In the middle of the body: the feet can be a bit inside of the ground
+        light = world.get_light(self.position + dvec3(0, 0.7, 0))
+        self.light += (light - self.light) * progress
 
     def update(self, delta_time: float) -> None:
         # The server only sends 20 positions per second: get closer to the last one
@@ -80,7 +87,7 @@ class Entity:
         self.hurt = max(self.hurt - delta_time, 0)
 
     def get_parts(self, eye: dvec3, time: float) -> list[tuple]:
-        """Returns the boxes of the model: [(matrix, texture, redness), ...]"""
+        """Returns the boxes of the model: [(matrix, texture, redness, light), ...]"""
         if self.kind == TNT:
             return []  # Drawn by `Entities.render_tnt`
         model = translate(vec3(self.position - eye))
@@ -95,7 +102,7 @@ class Entity:
             matrix = translate(vec3(self.position - eye))
             matrix = rotate(matrix, -self.yaw, vec3(0, 1, 0))
             matrix = rotate(matrix, self.pitch, vec3(0, 0, 1))
-            return [(scale(matrix, vec3(0.75, 0.05, 0.05)), ARROW_TEXTURE, 0.0)]
+            return [(scale(matrix, vec3(0.75, 0.05, 0.05)), ARROW_TEXTURE, 0.0, self.light)]
 
         step = sin(self.walk) * 0.8 * self.walk_strength
         parts = []
@@ -105,7 +112,7 @@ class Entity:
             matrix = translate(model, vec3(*joint))
             matrix = rotate(matrix, angle, vec3(0, 0, 1))
             matrix = scale(translate(matrix, vec3(*center)), vec3(*size))
-            parts.append((matrix, self.kind * 5 + texture, red))
+            parts.append((matrix, self.kind * 5 + texture, red, self.light))
 
         if self.kind == CREEPER:
             add(HEAD, (8, 8, 8), (0, 18, 0), (0, 4, 0))
@@ -185,6 +192,7 @@ class Entities:
     def set_entity(self, id: int, kind: int, position: dvec3, yaw: float) -> Entity:
         if id not in self.entities:
             self.entities[id] = Entity(id, kind, position, yaw)
+            self.entities[id].update_light(self.game.scene.world)
         entity = self.entities[id]
         entity.target = position
         entity.target_yaw = yaw
@@ -199,7 +207,8 @@ class Entities:
             self.game.mixer.play(name, position)
 
         if name == "explosion":
-            self.particles.add_explosion(position)
+            light = self.game.scene.world.get_light(position)
+            self.particles.add_explosion(position, light)
         if is_own:
             if name == "hurt":
                 self.game.player.hurt_time = HURT_TIME
@@ -220,13 +229,17 @@ class Entities:
         self.body.update(delta_time)
         self.body.position = dvec3(player.position)  # No delay for ourselves
         self.body.swing = self.swing
+        # The light changes smoothly, and not at each voxel
+        world, progress = self.game.scene.world, 1 - exp(-8 * delta_time)
+        self.body.update_light(world, progress)
 
         self.particles.update(delta_time)
         for entity in self.entities.values():
             steps, was_exploding = entity.steps, entity.was_exploding
             entity.update(delta_time)
+            entity.update_light(world, progress)
             if entity.is_burning:
-                self.particles.add_flames(entity.position, delta_time)
+                self.particles.add_flames(entity.position, entity.light, delta_time)
             self.play_sounds(entity, steps, was_exploding, delta_time)
 
     def play_sounds(
@@ -296,12 +309,12 @@ class Entities:
             red = 1.0 if entity.hurt > 0 else 0.0
             if entity.item == Item.BOW.value:
                 matrix = translate(entity.hand, vec3(-2, 0, 0))
-                self.game.scene.hand.mesh.draw(BOW, matrix, red)
+                self.game.scene.hand.mesh.draw(BOW, matrix, entity.light, red)
                 continue
             is_flat = entity.item in ITEM_IDS or entity.item >= FIRST_PLANT
             matrix = translate(entity.hand, vec3(3, 1, 0))
             matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
-            self.game.scene.hand.mesh.draw(entity.item, matrix, red)
+            self.game.scene.hand.mesh.draw(entity.item, matrix, entity.light, red)
 
     def render_tnt(self, eye: dvec3) -> None:
         """The TNT that is lit: it flashes, faster and faster, and grows at the end."""
@@ -314,7 +327,9 @@ class Entities:
             matrix = translate(vec3(entity.position - eye) + vec3(0, 0.5, 0))
             matrix = scale(matrix, vec3(size / 16))
             # A negative redness is white (see entity.frag)
-            self.game.scene.hand.mesh.draw(Texture.TNT.value, matrix, -float(is_white))
+            self.game.scene.hand.mesh.draw(
+                Texture.TNT.value, matrix, entity.light, -float(is_white)
+            )
 
     def render_shadows(self) -> None:
         """Draws what is close enough to have a shadow, with our own body."""

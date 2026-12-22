@@ -8,6 +8,9 @@ if TYPE_CHECKING:
     from srcs.engine import Engine
 
 
+FULL_SKY = 240 << 8  # Light of the items (see `get_lights`)
+
+
 class HUDItemMesh(BaseMesh):
     def __init__(self, game: "Engine") -> None:
         super().__init__()
@@ -16,8 +19,8 @@ class HUDItemMesh(BaseMesh):
         self.context = self.game.context
         self.shader = self.game.shader.chunk
 
-        self.vbo_format = "1u4"
-        self.attrs = ("packed_data",)
+        self.vbo_format = "1u4 1u4"
+        self.attrs = ("packed_data", "light")
         self.voxel_id = 0
         self.vao = None
         self.vaos = {}  # One for each voxel already displayed
@@ -66,7 +69,7 @@ class HUDItemMesh(BaseMesh):
 
         # Create packed vertex data
         num_vertices = len(indices) * 3  # 12 triangles * 3 vertices each
-        vertex_data = zeros(num_vertices, dtype="uint32")
+        vertex_data = zeros(num_vertices, dtype="int64")
         vertex_index = 0
 
         # Assign face_id based on the face being rendered
@@ -98,7 +101,7 @@ class HUDItemMesh(BaseMesh):
                 x, y, z = vertices[vertex_idx]
                 # Pack the vertex data using the same format as chunk_mesh_builder
                 vertex_data[vertex_index] = pack_data(
-                    int(x), int(y), int(z), self.voxel_id, face_id, ao_id, flip_id
+                    int(x), int(y), int(z), self.voxel_id, face_id, ao_id, flip_id, FULL_SKY
                 )
                 vertex_index += 1
 

@@ -9,6 +9,7 @@ uniform mat4 matrix_projection;
 uniform mat4 matrix_view;
 uniform mat4 matrix_model;
 uniform float model_red;
+uniform vec2 model_light;  // Levels of the sky, and of the voxels that shine
 // 0 for our own hand: it has the light of the eyes. In front of a wall, the hand itself
 // can be inside of the wall, where there is no sun
 uniform float light_distance;
@@ -19,6 +20,7 @@ out vec3 relative_position;
 out vec3 model_color;
 flat out int layer;
 flat out float red;
+flat out vec2 light_levels;
 
 void main()
 {
@@ -31,4 +33,5 @@ void main()
     uv = vec2(0.0);
     layer = -1;  // No texture
     red = model_red;
+    light_levels = model_light;
 }

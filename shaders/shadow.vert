@@ -24,4 +24,7 @@ void main()
     voxel_id = int((packed_data >> 6u) & 255u);
     uv = plant_uv[gl_VertexID % 6];
     gl_Position = matrix_light * vec4(position + offset, 1.0);
+    // A torch gives light, and doesn't have any shadow: put it out of the map
+    if (voxel_id == TORCH_ID)
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }

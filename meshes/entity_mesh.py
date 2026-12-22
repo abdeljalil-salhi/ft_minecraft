@@ -19,13 +19,16 @@ class EntityMesh:
         self.shader = game.shader.entity
 
         self.cube = self.context.buffer(self.get_cube())
-        # 16 numbers for the matrix, 1 for the texture, 1 for the redness
-        self.instances = self.context.buffer(reserve=MAX_PARTS * 18 * 4, dynamic=True)
+        # 16 numbers for the matrix, 1 for the texture, 1 for the redness, 2 for the light
+        self.instances = self.context.buffer(reserve=MAX_PARTS * 20 * 4, dynamic=True)
         self.vao = self.context.vertex_array(
             self.shader,
             [
                 (self.cube, "3f 3f 2f", "in_position", "in_normal", "in_uv"),
-                (self.instances, "16f 1f 1f /i", "in_model", "in_texture", "in_red"),
+                (
+                    *(self.instances, "16f 1f 1f 2f /i"),
+                    *("in_model", "in_texture", "in_red", "in_light"),
+                ),
             ],
         )
 
@@ -33,7 +36,7 @@ class EntityMesh:
             game.shader.entity_shadow,
             [
                 (self.cube, "3f 5x4", "in_position"),
-                (self.instances, "16f 2x4 /i", "in_model"),
+                (self.instances, "16f 4x4 /i", "in_model"),
             ],
         )
 
@@ -63,8 +66,8 @@ class EntityMesh:
             return
         parts = parts[:MAX_PARTS]
         data = [
-            concatenate((frombuffer(matrix.to_bytes(), dtype="f4"), (texture, red)))
-            for matrix, texture, red in parts
+            concatenate((frombuffer(matrix.to_bytes(), dtype="f4"), (texture, red, *light)))
+            for matrix, texture, red, light in parts
         ]
         self.instances.orphan()
         self.instances.write(array(data, dtype="f4"))
