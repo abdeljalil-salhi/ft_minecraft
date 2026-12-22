@@ -13,6 +13,20 @@ class VoxelSource(Protocol):
     def get_voxel(self, x: int, y: int, z: int) -> int: ...
 
 
+def get_ground(world: VoxelSource, position: dvec3, width: float) -> int:
+    """
+    Returns the voxel under the feet, or 0 in the air. On an edge, the center of the body
+    can be over the void: then it's the voxel that holds one of its corners.
+    """
+    y = floor(position.y - 0.1)
+    side = width / 2
+    for dx, dz in ((0, 0), (-side, -side), (-side, side), (side, -side), (side, side)):
+        voxel_id = world.get_voxel(floor(position.x + dx), y, floor(position.z + dz))
+        if is_solid(voxel_id):
+            return voxel_id
+    return 0
+
+
 class Body:
     """
     A box that moves in the world and collides with the voxels: a player or a monster.

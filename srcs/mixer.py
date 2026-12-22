@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from glm import dot, dvec3
 from pygame import error, mixer
 
+from objects.texturing import STEP_SOUNDS, VOXEL_STEP_SOUNDS
 from srcs.biomes import Biome, get_column
 
 if TYPE_CHECKING:
@@ -21,15 +22,21 @@ MUSIC = {
     Biome.MOUNTAIN: "music/mountain",
     Biome.NETHER: "music/nether",
 }
-STEPS = ("step_0", "step_1", "step_2", "step_3", "step_4")
+STEPS = {  # 5 different ones for each ground, to be less repetitive
+    ground: [f"step_{ground}_{i}" for i in range(5)] for ground in ("ground", *STEP_SOUNDS)
+}
 EFFECTS = (
-    *(*STEPS, "swim", "splash", "swing", "hurt", "death"),
+    *(name for names in STEPS.values() for name in names),
+    *("swim", "splash", "swing", "hurt", "death"),
     *("zombie", "fuse", "explosion", "bow", "arrow", "portal"),
 )
 
 MUSIC_VOLUME = 0.45
 FADE_TIME = 5.0  # Seconds to go from a music to another
 BIOME_DELAY = 2.0  # Seconds in a biome before changing the music
+STEP_VOLUME = 0.2
+OTHERS_STEP_VOLUME = 0.5  # Before the effect of the distance
+SWIM_VOLUME = 1.75  # Swimming is louder than walking
 HEARING_DISTANCE = 32.0  # The sounds further than that are silent
 
 
@@ -149,9 +156,14 @@ class Mixer:
             channel.set_volume(left, right)
 
     def play_step(
-        self, position: dvec3 = None, is_in_water: bool = False, volume: float = 0.5
+        self, voxel_id: int, position: dvec3 = None, is_in_water: bool = False
     ) -> None:
-        name = "swim" if is_in_water else choice(STEPS)
+        """Plays a step on the given voxel. Without a position, it's our own step."""
+        ground = VOXEL_STEP_SOUNDS.get(voxel_id, "ground")
+        name = "swim" if is_in_water else choice(STEPS[ground])
+        volume = STEP_VOLUME if position is None else OTHERS_STEP_VOLUME
+        if is_in_water:
+            volume *= SWIM_VOLUME
         self.play(name, position, volume)
 
     def stop(self) -> None:

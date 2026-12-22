@@ -94,26 +94,57 @@ def make_music(name: str, chords: list, bells: list, wind: tuple, bell_volume: f
     save(f"music/{name}", music, 0.7)
 
 
-def make_step() -> np.ndarray:
+# How each ground sounds under the feet:
+#   count, length: number of crunches in each part of the step, and their duration
+#   low, ratio: they contain the frequencies from low to low * ratio
+#   spread: how long the heel and the toes take, 1 is normal
+#   weight: volume of the low sound made by the body
+#   notes: frequencies that resonate, for what is hollow
+GROUNDS = {
+    "ground": dict(count=70, length=(0.006, 0.02), low=(300, 1200), ratio=4, spread=1.0, weight=0.25),
+    "stone": dict(count=30, length=(0.004, 0.012), low=(900, 2200), ratio=3, spread=0.5, weight=0.35),
+    "sand": dict(count=160, length=(0.015, 0.04), low=(1200, 2600), ratio=3, spread=1.5, weight=0.10),
+    "wood": dict(count=25, length=(0.006, 0.018), low=(300, 900), ratio=3, spread=0.7, weight=0.30,
+                 notes=(105, 170, 265)),
+    "snow": dict(count=45, length=(0.008, 0.025), low=(500, 1000), ratio=2, spread=1.7, weight=0.20),
+}
+
+
+def make_step(count, length, low, ratio, spread, weight, notes=()) -> np.ndarray:
     """
-    A step on soft ground: the heel, then the toes. Each one is made of many tiny
-    crunches at random times, because a single burst of noise sounds like a knock.
+    A step: the heel, then the toes. Each one is made of many tiny crunches at random
+    times, because a single burst of noise sounds like a knock.
     """
     seconds = 0.32
-    step = np.zeros(int(seconds * RATE))
+    t = times(seconds)
+    step = np.zeros(len(t))
+    hollow = np.zeros(len(t))
     toes = rng.uniform(0.11, 0.14)
     for center, width, volume in ((0.05, 0.018, 1.0), (toes, 0.028, 0.7)):
-        for _ in range(70):
-            length = rng.uniform(0.006, 0.02)
-            low = rng.uniform(300, 1200)
-            grain = noise(length, low, low * 4)
-            grain *= np.sin(np.pi * times(length) / length) ** 2  # Soft start and end
-            start = min(max(rng.normal(center, width), 0), seconds - 0.03)
+        for _ in range(count):
+            duration = rng.uniform(*length)
+            start_frequency = rng.uniform(*low)
+            grain = noise(duration, start_frequency, start_frequency * ratio)
+            grain *= np.sin(np.pi * times(duration) / duration) ** 2  # Soft start and end
+            start = min(max(rng.normal(center, width * spread), 0), seconds - 0.05)
             index = int(start * RATE)
             step[index : index + len(grain)] += grain * volume * rng.uniform(0.2, 1)
+        # A slow start here too: a sudden one would be a knock on a door
+        since = np.maximum(t - center + 0.02, 0)
+        shape = (1 - np.exp(-since / 0.012)) * np.exp(-since * 38)
+        for note in notes:
+            note *= rng.uniform(0.94, 1.06)
+            hollow += np.sin(2 * np.pi * note * since) * shape * volume / len(notes)
+
+    step /= np.abs(step).max()
+    if notes:
+        step = 0.6 * step + hollow / np.abs(hollow).max()
     # The weight of the body, quiet and without a sudden start
-    weight = np.exp(-(((times(seconds) - 0.055) / 0.022) ** 2))
-    return step / np.abs(step).max() + 0.25 * noise(seconds, 50, 180) * weight
+    step += weight * noise(seconds, 50, 180) * np.exp(-(((t - 0.055) / 0.022) ** 2))
+    step *= np.minimum((seconds - t) / 0.02, 1)
+    # The same average volume for all of them
+    step *= 0.065 / np.sqrt(np.mean(step**2))
+    return step
 
 
 makedirs("assets/sounds/music", exist_ok=True)
@@ -129,8 +160,10 @@ make_music("canyon", [(-17, -5, 0, 7), (-19, -7, 0, 5), (-17, -5, 2, 7), (-14, -
 make_music("mountain", [(-12, 0, 7, 14), (-16, -4, 3, 11), (-9, 3, 7, 10), (-14, -2, 5, 9)],
            [7, 10, 12, 14, 19, 22], (400, 2000, 0.40), 0.14)
 
-for i in range(5):
-    save(f"step_{i}", make_step(), 0.5)
+for ground, sound in GROUNDS.items():
+    for i in range(5):
+        step = make_step(**sound)
+        save(f"step_{ground}_{i}", step, np.abs(step).max())
 t = times(0.55)
 save("swim", noise(0.55, 250, 1400) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)
 save("splash", noise(0.8, 300, 3500) * fade_out(0.8, 6), 0.8)

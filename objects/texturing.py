@@ -100,6 +100,27 @@ SOILS = (
 )
 
 
+# What we hear when walking on a voxel. For all the others, it's "ground"
+STEP_SOUNDS = {
+    "stone": (
+        *(Texture.STONE, Texture.COBBLESTONE, Texture.STONE_BRICKS, Texture.BRICKS),
+        *(Texture.COAL_ORE, Texture.IRON_ORE, Texture.GOLD_ORE, Texture.DIAMOND_ORE),
+        *(Texture.TERRACOTTA, Texture.LIGHT_TERRACOTTA, Texture.BROWN_TERRACOTTA),
+        *(Texture.IRON_BLOCK, Texture.GOLD_BLOCK, Texture.DIAMOND_BLOCK),
+        *(Texture.NETHERRACK, Texture.OBSIDIAN, Texture.GLOWSTONE),
+    ),
+    "sand": (Texture.SAND, Texture.RED_SAND, Texture.SOUL_SAND),
+    "wood": (
+        *(Texture.WOOD, Texture.DARK_WOOD, Texture.BIRCH_WOOD),
+        *(Texture.OAK_PLANK, Texture.BEEHIVE),
+    ),
+    "snow": (Texture.SNOW, Texture.SNOWY_GRASS),
+}
+VOXEL_STEP_SOUNDS = {
+    voxel.value: sound for sound, voxels in STEP_SOUNDS.items() for voxel in voxels
+}
+
+
 def is_solid(voxel_id: int) -> bool:
     """Checks if a voxel blocks the player: not air, water or a plant."""
     return 0 < voxel_id < FIRST_NON_SOLID

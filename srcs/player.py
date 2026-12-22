@@ -28,6 +28,7 @@ from settings import (
     MOUSE_SENSITIVITY,
     PLAYER_HEIGHT,
     PLAYER_POSITION,
+    PLAYER_WIDTH,
     SINK_SPEED,
     SPRINT_MULTIPLIER,
     SWIM_MULTIPLIER,
@@ -38,6 +39,7 @@ from settings import (
 
 from objects.entities import SWING_TIME
 from srcs.camera import Camera
+from srcs.physics import get_ground
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -125,7 +127,8 @@ class Player(Camera):
         self.step_distance += distance
         if self.step_distance > (2.4 if self.is_swimming else 1.9):
             self.step_distance = 0.0
-            self.game.mixer.play_step(is_in_water=self.is_swimming, volume=0.35)
+            voxel_id = get_ground(self.world, self.position, PLAYER_WIDTH)
+            self.game.mixer.play_step(voxel_id, is_in_water=self.is_swimming)
 
     def handle_mouse_events(self, event) -> None:
         """

@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 from glm import dvec3, mat4, normalize, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
-from objects.texturing import is_solid, is_water
-from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE
+from objects.texturing import is_water
+from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE, PLAYER_WIDTH
+from srcs.physics import get_ground
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -208,9 +209,10 @@ class Entities:
             x, y, z = (floor(axis) for axis in entity.position)
             world = self.game.scene.world
             is_in_water = is_water(world.get_voxel(x, y, z))
+            ground = get_ground(world, entity.position, PLAYER_WIDTH)
             # No step when flying
-            if is_in_water or is_solid(world.get_voxel(x, y - 1, z)):
-                self.game.mixer.play_step(entity.position, is_in_water, 0.9)
+            if is_in_water or ground:
+                self.game.mixer.play_step(ground, entity.position, is_in_water)
         if entity.is_exploding and not was_exploding:
             self.game.mixer.play("fuse", entity.position)
         entity.was_exploding = entity.is_exploding
