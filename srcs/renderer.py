@@ -16,6 +16,7 @@ from moderngl import (
 )
 from numpy import array
 
+from srcs.nether import is_nether
 from objects.texturing import SKYBOX_COLOR, SUN_DIRECTION, UNDERWATER_COLOR
 from settings import (
     CHUNK_SIZE,
@@ -284,7 +285,7 @@ class Renderer:
 
         self.world_framebuffer.use()
         self.world_framebuffer.clear(
-            *(UNDERWATER_COLOR if is_underwater else SKYBOX_COLOR), 1.0
+            *(UNDERWATER_COLOR if is_underwater else self.shader.get_fog_color()), 1.0
         )
         self.context.disable(BLEND)
         scene.world.render()
@@ -295,7 +296,7 @@ class Renderer:
 
         self.scene_framebuffer.use()
         self.context.enable(BLEND)
-        if not is_underwater:
+        if not is_underwater and not is_nether(self.game.player.position.x):
             # Only where nothing was drawn: the sky is as far as possible
             self.context.depth_func = "<="
             self.sky_vao.render(TRIANGLES)

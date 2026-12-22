@@ -32,13 +32,25 @@ python3 main.py --join <address> --name <name>   # join it
 The first launch is longer: the terrain generation is compiled, then kept in `.cache/`.
 All the players of a server need the same `SEED` in `settings.py`.
 
+The server also shows a live map of the world on http://localhost:8080 (`--map-port` to
+change it, 0 to disable it).
+
+## Items
+
+- **Bow**: left click to shoot, needs arrows
+- **Buckets**: place a source of water, or take it back
+- **Seeds**: on grass or dirt, they grow into wheat. The saplings become trees
+- **Bread**: gives health
+- **Portal**: stand in it to go to the Nether, and to come back
+
 | Key (AZERTY) | Action |
 |---|---|
 | Z Q S D, Shift | Move, sprint |
 | Space | Jump, swim up |
 | F, then E / A | Fly, up / down |
-| Left click | Attack, dig or place |
+| Left click | Attack, dig, place, or use the selected item |
 | Right click | Switch between digging and placing |
 | Wheel, 1 to 0 | Choose a voxel |
+| C | Inventory and crafting |
 | Tab / F3 | Players / statistics |
 | P / O / T / H | Shadows / SSAO / textures / shading |

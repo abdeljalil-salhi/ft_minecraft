@@ -1,4 +1,4 @@
-from math import floor
+from math import floor, sin
 from typing import TYPE_CHECKING
 
 from glm import length, vec3, vec4
@@ -9,7 +9,7 @@ from meshes.hud_item_mesh import HUDItemMesh
 from objects.icons import CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_name
-from objects.texturing import FIRST_PLANT
+from objects.texturing import FIRST_PLANT, Texture
 from srcs.biomes import Biome, get_column
 
 if TYPE_CHECKING:
@@ -192,6 +192,9 @@ class HUD:
                 texture=self.hurt_image,
                 opacity=min(self.player.hurt_time * 2, 0.6),
             )
+        if self.is_in_portal():
+            color = vec4(0.45, 0.1, 0.8, 0.35 + 0.1 * sin(self.game.time * 6))
+            self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
         self.render_player_names()
         self.render_crosshair()
         self.render_hotbar()
@@ -202,6 +205,10 @@ class HUD:
             self.render_stats()
         if self.game.time < self.death_end:
             self.render_death()
+
+    def is_in_portal(self) -> bool:
+        x, y, z = (floor(axis) for axis in self.player.position)
+        return self.game.scene.world.get_voxel(x, y, z) == Texture.PORTAL.value
 
     def render_hotbar(self) -> None:
         """Renders the slots, the health, and the selected voxel and mode."""

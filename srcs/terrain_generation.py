@@ -3,12 +3,15 @@ from numpy import empty, ndarray
 
 from objects.texturing import Texture
 from settings import CHUNK_AREA, CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT
-from srcs.biomes import Biome, get_column
+from srcs.biomes import NETHER_X, Biome, get_column
+from srcs.nether import generate_nether
 from srcs.noise import hash3, noise2, noise3, random3
 from srcs.vegetation import TREE_MARGIN, add_plant, add_tree
+from srcs.villages import add_village, find_villages, is_in_village
 
 # The random decisions of `random3` each use a different salt:
-# 11-12: biomes, 21-29: this file, 41 and more: vegetation
+# 11-12: biomes, 21-29: this file, 41-52: vegetation, 61-63: villages,
+# 71: Nether
 
 SNOW_HEIGHT = SEA_LEVEL + 56  # Top of the mountains
 
@@ -38,6 +41,10 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
         voxels (ndarray): Voxels of the chunk, full of 0
         wx, wy, wz (int): World position of the first voxel of the chunk
     """
+    if wx >= NETHER_X // 2:
+        generate_nether(voxels, wx, wy, wz)
+        return
+
     # The trees of the neighboring chunks can have leaves in this one, so the ground is
     # computed a bit further than the chunk
     size = CHUNK_SIZE + 2 * TREE_MARGIN
@@ -57,12 +64,20 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
 
     add_ores(voxels, wx, wy, wz)
 
+    # Before the plants, that only grow where there is space
+    villages = find_villages(wx, wz, TREE_MARGIN)
+    for i in range(len(villages)):
+        village_x, village_z, village_biome = villages[i]
+        add_village(voxels, wx, wy, wz, village_x, village_z, village_biome)
+
     for x in range(size):
         for z in range(size):
             height = heights[x, z]
             # Nothing grows in the water, or above the entrance of a cave
             tx, tz = wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
             if height < SEA_LEVEL or is_cave(tx, height - 1, tz, height):
+                continue
+            if is_in_village(tx, tz, villages):
                 continue
             add_tree(voxels, wx, wy, wz, tx, height, tz, biomes[x, z])
 
@@ -71,6 +86,8 @@ def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
             height = heights[x + TREE_MARGIN, z + TREE_MARGIN]
             y = height - wy
             if height < SEA_LEVEL or not 0 <= y < CHUNK_SIZE:
+                continue
+            if is_in_village(wx + x, wz + z, villages):
                 continue
             if voxels[get_index(x, y, z)] or is_cave(wx + x, height - 1, wz + z, height):
                 continue

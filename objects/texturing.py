@@ -114,6 +114,10 @@ UNDERWATER_COLOR = vec3(0.05, 0.2, 0.45)
 UNDERWATER_DISTANCE = 40.0
 
 
+# The fog of the Nether, instead of the sky
+NETHER_COLOR = vec3(0.22, 0.045, 0.04)
+
+
 # Cloud settings
 CLOUD_COLOR = vec3(1.0, 1.0, 1.0)
 CLOUD_SCALE = 25

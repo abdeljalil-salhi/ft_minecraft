@@ -20,6 +20,7 @@ Server -> client
     state    players, monsters, arrows  Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died
+    teleport   position                The player went through a portal
 """
 
 from json import dumps, loads

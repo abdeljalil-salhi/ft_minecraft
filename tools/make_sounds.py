@@ -133,3 +133,9 @@ make_music("sakura", [(-12, -5, 0, 7), (-8, -1, 4, 11), (-7, 0, 5, 12), (-5, 2, 
 t = times(0.3)
 save("bow", slide(0.3, 190, 120) * fade_out(0.3, 14) + 0.5 * noise(0.3, 800, 4000) * fade_out(0.3, 18), 0.5)
 save("arrow", noise(0.15, 200, 1500) * fade_out(0.15, 35) + slide(0.15, 160, 110) * fade_out(0.15, 30), 0.6)
+
+make_music("nether", [(-24, -17, -12, -9), (-23, -17, -11, -8), (-26, -19, -14, -11), (-24, -18, -12, -6)],
+           [-12, -9, -6, -5, 0], (60, 350, 0.55), 0.16)
+t = times(1.4)
+wobble = 1 + 0.03 * np.sin(2 * np.pi * 7 * t)
+save("portal", np.sin(2 * np.pi * np.cumsum(180 * 2 ** t * wobble) / RATE) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)

@@ -4,8 +4,8 @@ set -e
 cd "$(dirname "$0")"
 
 PYTHON="${PYTHON:-python3}"
-"$PYTHON" -c 'import sys; sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 13))' || {
-    echo "Python 3.10 to 3.13 is needed. Choose one with: PYTHON=python3.12 ./install.sh"
+"$PYTHON" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 13))' || {
+    echo "Python 3.11 to 3.13 is needed. Choose one with: PYTHON=python3.12 ./install.sh"
     exit 1
 }
 "$PYTHON" -m venv venv

@@ -37,6 +37,7 @@ STARTING_ITEMS = (
     (Item.WATER_BUCKET.value, 1),
     (Item.SEEDS.value, 16),
     (Texture.SAPLING.value, 8),
+    (Texture.PORTAL.value, 1),
 )
 
 # Voxels that don't simply give themselves: {voxel id: [(id, count, chance), ...]}
@@ -76,6 +77,8 @@ RECIPES = [
     ((Item.ARROW.value, 4), {Item.STICK.value: 1, Texture.COBBLESTONE.value: 1}),
     ((Item.BREAD.value, 1), {Item.WHEAT.value: 3}),
     ((Texture.HAY.value, 1), {Item.WHEAT.value: 4}),
+    ((Texture.OBSIDIAN.value, 1), {Texture.STONE_BRICKS.value: 2, Item.COAL.value: 1}),
+    ((Texture.PORTAL.value, 1), {Texture.OBSIDIAN.value: 4, Item.GOLD.value: 1}),
     ((Texture.TNT.value, 1), {Texture.SAND.value: 2, Item.COAL.value: 2}),
 ]
 

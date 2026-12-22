@@ -167,6 +167,8 @@ class Engine:
                     self.scene.world.set_voxels(message["voxels"])
                 case "event":
                     self.scene.entities.play_event(message)
+                case "teleport":
+                    self.player.teleport(message["position"])
                 case "respawn":
                     self.player.respawn()
                     self.scene.hud.show_death()

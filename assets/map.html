@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ft_minecraft - Online map</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #10141c; color: #eee; font: 15px system-ui, sans-serif; }
+  canvas { display: block; cursor: grab; touch-action: none; }
+  .panel { position: fixed; padding: 12px 16px; border-radius: 8px; background: #10141ccc; }
+  #players { top: 16px; right: 16px; min-width: 150px; max-height: 70vh; overflow-y: auto; }
+  #players b { display: block; margin-bottom: 6px; }
+  #players button { display: block; width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  #players button:hover { color: #8fd3ff; }
+  #position { bottom: 16px; left: 16px; }
+  #world { top: 16px; left: 16px; border: 0; color: inherit; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<button id="world" class="panel">Go to the Nether</button>
+<div id="players" class="panel"></div>
+<div id="position" class="panel">Drag to move, scroll to zoom</div>
+<script>
+const TILE = 48;  // Voxels in a tile, see srcs/web_map.py
+const canvas = document.getElementById("map");
+const context = canvas.getContext("2d");
+const tiles = new Map();  // "x/z" -> {image, isReady, time}
+let center = { x: 0, z: 0 }, zoom = 3, state = { players: [], monsters: [], nether: 0 };
+let loading = 0, mouse = null, hasMoved = false;
+
+const isNether = () => state.nether > 0 && center.x >= state.nether / 2;
+
+function load(key) {
+  // Only a few requests at the same time
+  if (loading >= 4) return;
+  const tile = tiles.get(key) || { image: null };
+  tile.time = performance.now();
+  tiles.set(key, tile);
+  const image = new Image();
+  loading++;
+  image.onload = () => { loading--; tile.image = image; draw(); };
+  image.onerror = () => { loading--; };
+  image.src = "/tile/" + key + "?" + Date.now();
+}
+
+function draw() {
+  const { width, height } = canvas;
+  context.imageSmoothingEnabled = zoom < 1;
+  context.fillStyle = "#10141c";
+  context.fillRect(0, 0, width, height);
+  const toScreen = (x, z) => [(x - center.x) * zoom + width / 2, (z - center.z) * zoom + height / 2];
+
+  const reachX = width / 2 / zoom, reachZ = height / 2 / zoom, missing = [];
+  for (let x = Math.floor((center.x - reachX) / TILE); x <= (center.x + reachX) / TILE; x++)
+    for (let z = Math.floor((center.z - reachZ) / TILE); z <= (center.z + reachZ) / TILE; z++) {
+      const key = x + "/" + z, tile = tiles.get(key);
+      if (tile && tile.image) {
+        const [left, top] = toScreen(x * TILE, z * TILE);
+        context.drawImage(tile.image, Math.floor(left), Math.floor(top), Math.ceil(TILE * zoom) + 1, Math.ceil(TILE * zoom) + 1);
+      }
+      // The world changes: load it again from time to time
+      const maximum = tile && tile.image ? 15000 : 3000;
+      if (!tile || performance.now() - tile.time > maximum)
+        missing.push([Math.hypot((x + 0.5) * TILE - center.x, (z + 0.5) * TILE - center.z), key]);
+    }
+  missing.sort((a, b) => a[0] - b[0]);
+  for (const [, key] of missing) load(key);
+
+  context.textAlign = "center";
+  context.font = "bold 14px system-ui, sans-serif";
+  const dot = (x, z, color, size) => {
+    const [left, top] = toScreen(x, z);
+    context.beginPath();
+    context.arc(left, top, size, 0, 7);
+    context.fillStyle = color;
+    context.fill();
+    context.lineWidth = 2;
+    context.strokeStyle = "#000";
+    context.stroke();
+    return [left, top];
+  };
+  // Zombie, creeper, villager: see Kind in srcs/monsters.py
+  const colors = { 1: "#3c7a3c", 2: "#5ee05e", 4: "#b98a5e" };
+  for (const [, kind, x, , z] of state.monsters) dot(x, z, colors[kind] || "#888", 4);
+  for (const [, name, , x, , z] of state.players) {
+    const [left, top] = dot(x, z, "#ff5050", 6);
+    context.lineWidth = 3;
+    context.strokeText(name, left, top - 12);
+    context.fillStyle = "#fff";
+    context.fillText(name, left, top - 12);
+  }
+}
+
+async function update() {
+  try {
+    state = await (await fetch("/state")).json();
+    if (!hasMoved && state.players.length) center = { x: state.players[0][3], z: state.players[0][5] };
+  } catch { state.players = state.monsters = []; }
+  const list = document.getElementById("players");
+  const title = document.createElement("b");
+  title.textContent = "Players: " + state.players.length;
+  list.replaceChildren(title, ...state.players.map(([, name, health, x, , z]) => {
+    const button = document.createElement("button");
+    button.textContent = `${name}  ${health} / 20`;
+    button.onclick = () => { center = { x, z }; hasMoved = true; draw(); };
+    return button;
+  }));
+  document.getElementById("world").textContent = isNether() ? "Leave the Nether" : "Go to the Nether";
+  draw();
+  setTimeout(update, 1000);
+}
+
+document.getElementById("world").onclick = () => {
+  center.x += isNether() ? -state.nether : state.nether;
+  hasMoved = true;
+  draw();
+};
+canvas.onpointerdown = (e) => { mouse = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerup = canvas.onpointercancel = () => { mouse = null; };
+canvas.onpointermove = (e) => {
+  if (mouse) {
+    center.x -= (e.clientX - mouse[0]) / zoom;
+    center.z -= (e.clientY - mouse[1]) / zoom;
+    mouse = [e.clientX, e.clientY];
+    hasMoved = true;
+    draw();
+  }
+  const x = Math.floor(center.x + (e.clientX - canvas.width / 2) / zoom);
+  const z = Math.floor(center.z + (e.clientY - canvas.height / 2) / zoom);
+  document.getElementById("position").textContent = `x: ${x}, z: ${z}`;
+};
+canvas.onwheel = (e) => {
+  e.preventDefault();
+  zoom = Math.min(Math.max(zoom * Math.exp(-e.deltaY * 0.0015), 0.75), 16);
+  draw();
+};
+window.onresize = () => { canvas.width = innerWidth; canvas.height = innerHeight; draw(); };
+window.onresize();
+update();
+</script>
+</body>
+</html>

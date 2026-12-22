@@ -10,10 +10,12 @@ from glm import dvec3, length, normalize
 from numpy import ndarray
 
 from objects.texturing import FIRST_PLANT, Texture, is_solid, is_water
-from settings import CHUNK_SIZE, EYE_HEIGHT, SEED, WORLD_HEIGHT, WORLD_VERSION
+from settings import CHUNK_SIZE, EYE_HEIGHT, SEA_LEVEL, SEED, WORLD_HEIGHT, WORLD_VERSION
 from srcs.arrows import Arrow
+from srcs.biomes import get_column
 from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
+from srcs.nether import get_other_side, is_nether
 from srcs.protocol import (
     UPDATES_PER_SECOND,
     decode,
@@ -23,7 +25,9 @@ from srcs.protocol import (
     read_slots,
 )
 from srcs.save import Save
+from srcs.villages import is_village_position
 from srcs.water import WaterFlow
+from srcs.web_map import WebMap
 
 MAX_PLAYERS = 16
 MAX_HEALTH = 20
@@ -40,6 +44,7 @@ DESPAWN_DISTANCE = 80.0
 MAX_LOADED_CHUNKS = 400
 MAX_ARROWS = 100
 BREAD_HEALTH = 6
+PORTAL_TIME = 1.5  # Seconds in a portal before the teleportation
 
 FLOW_PERIOD = 0.25  # The water moves by 1 voxel each time
 GROWTH_PERIOD = 1.0
@@ -110,6 +115,7 @@ class ServerPlayer:
         self.pitch = 0.0
         self.health = MAX_HEALTH
         self.last_hurt = 0.0
+        self.portal_time = 0.0  # Seconds spent in a portal
         self.next_shot = 0.0  # Time when the bow can be used again
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
@@ -170,8 +176,9 @@ class GameServer:
         self.next_save = 0.0
         self.is_ready = False  # True when the generation is compiled
         self.stopped = asyncio.Event()
+        self.web_map: WebMap = None  # Optional
 
-    async def run(self, host: str, port: int) -> None:
+    async def run(self, host: str, port: int, map_port: int = 0) -> None:
         listener = await asyncio.start_server(self.handle_client, host, port)
         port = listener.sockets[0].getsockname()[1]
         print(f"Server listening on port {port}", flush=True)
@@ -181,6 +188,9 @@ class GameServer:
             sys.stdout = sys.stderr
 
         tasks = [asyncio.create_task(self.prepare()), asyncio.create_task(self.loop())]
+        if map_port:
+            self.web_map = WebMap(self)
+            tasks.append(asyncio.create_task(self.web_map.run(host, map_port)))
         if self.is_local:
             tasks.append(asyncio.create_task(self.stop_if_unused()))
         try:
@@ -349,6 +359,8 @@ class GameServer:
                     refused.append([x, y, z, self.world.get_voxel(x, y, z)])
                 continue
             self.world.set_voxel(x, y, z, voxel_id)
+            if self.web_map:
+                self.web_map.forget(self.world.locate(x, y, z)[0])
             self.water.wake(x, y, z)
             self.garden.set_voxel(x, y, z, voxel_id)
             accepted.append([x, y, z, voxel_id])
@@ -453,6 +465,8 @@ class GameServer:
                 if arrow.life <= 0:
                     del self.arrows[arrow.id]
             self.update_nature(now)
+            for player in self.players.values():
+                self.update_portal(player, delta_time)
         self.heal_players(now)
         if now >= self.next_save:  # In case the server is killed
             self.next_save = now + SAVE_PERIOD
@@ -467,6 +481,75 @@ class GameServer:
         if now >= self.next_growth:
             self.next_growth = now + GROWTH_PERIOD
             self.edit_voxels(self.garden.update(self.is_near_player))
+
+    # ---------------------------------------------------------------- Portals
+
+    def update_portal(self, player: ServerPlayer, delta_time: float) -> None:
+        if not player.has_moved:
+            return
+        x, y, z = (floor(axis) for axis in player.position)
+        if self.world.get_voxel(x, y, z) != Texture.PORTAL.value:
+            player.portal_time = 0.0
+            return
+        player.portal_time += delta_time
+        if player.portal_time < PORTAL_TIME:
+            return
+
+        player.portal_time = 0.0
+        x = floor(get_other_side(x))
+        portal = self.find_portal(x, z) or self.build_portal(x, y, z)
+        # Arrive next to it, else it would work again immediately
+        player.position = dvec3(portal[0] + 1.5, portal[1], portal[2] + 0.5)
+        self.send(
+            player, encode({"type": "teleport", "position": list(player.position)})
+        )
+
+    def find_portal(self, x: int, z: int) -> tuple | None:
+        """Finds a portal placed or built close to this position."""
+        cx, cz = x // CHUNK_SIZE, z // CHUNK_SIZE
+        for position, chunk in self.world.edits.items():
+            if abs(position[0] - cx) > 1 or abs(position[2] - cz) > 1:
+                continue
+            for index, voxel_id in chunk.items():
+                if voxel_id != Texture.PORTAL.value:
+                    continue
+                py, rest = divmod(index, CHUNK_SIZE * CHUNK_SIZE)
+                pz, px = divmod(rest, CHUNK_SIZE)
+                portal = tuple(
+                    corner * CHUNK_SIZE + axis
+                    for corner, axis in zip(position, (px, py, pz))
+                )
+                self.clear_portal(*portal)
+                return portal
+        return None
+
+    def build_portal(self, x: int, y: int, z: int) -> tuple:
+        """Chooses the height of a new portal, and builds it."""
+        if is_nether(x):
+            # The first cave with enough space, going up
+            y = 14
+            while y < 100 and any(
+                is_solid(self.world.get_voxel(x, y + i, z)) for i in range(4)
+            ):
+                y += 1
+        else:
+            y = max(get_column(x, z)[0], SEA_LEVEL + 1)
+        self.edit_voxels([[x, y, z, Texture.PORTAL.value]])
+        self.clear_portal(x, y, z)
+        return x, y, z
+
+    def clear_portal(self, x: int, y: int, z: int) -> None:
+        """Makes sure that there is a floor, and space for a player."""
+        voxels = []
+        for dx in range(-1, 3):
+            for dz in range(-1, 2):
+                if not is_solid(self.world.get_voxel(x + dx, y - 1, z + dz)):
+                    voxels.append([x + dx, y - 1, z + dz, Texture.OBSIDIAN.value])
+                for dy in range(3):
+                    voxel_id = self.world.get_voxel(x + dx, y + dy, z + dz)
+                    if voxel_id not in (0, Texture.PORTAL.value):
+                        voxels.append([x + dx, y + dy, z + dz, 0])
+        self.edit_voxels(voxels)
 
     def is_near_player(self, x: int, y: int, z: int) -> bool:
         position = dvec3(x, y, z)
@@ -503,6 +586,10 @@ class GameServer:
 
         # On the highest voxel, but not in the water or on a tree
         y = WORLD_HEIGHT * CHUNK_SIZE - 1
+        if is_nether(x):  # Not above the ceiling
+            y = floor(min(max(player.position.y + 6, 12), 100))
+            while y > 0 and self.world.get_voxel(x, y, z) != 0:
+                y -= 1
         while y > 0 and self.world.get_voxel(x, y, z) == 0:
             y -= 1
         ground = self.world.get_voxel(x, y, z)
@@ -520,6 +607,8 @@ class GameServer:
             return
 
         kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
+        if is_village_position(x, z):
+            kind = Kind.VILLAGER
         position = dvec3(x + 0.5, y + 1, z + 0.5)
         self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
         self.next_id += 1

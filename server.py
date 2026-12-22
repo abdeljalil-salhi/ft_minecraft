@@ -1,5 +1,5 @@
 """
-Multiplayer server: python3 server.py [--port 4242]
+Multiplayer server: python3 server.py [--port 4242] [--map-port 8080]
 The players join it with: python3 main.py --join <address of this computer>
 """
 
@@ -18,11 +18,15 @@ async def main() -> None:
     parser = ArgumentParser(description="ft_minecraft server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
+        "--map-port", type=int, default=8080, help="online map, 0 to disable it"
+    )
+    parser.add_argument(
         "--local", action="store_true", help="only for this computer (used by main.py)"
     )
     arguments = parser.parse_args()
     host = "127.0.0.1" if arguments.local else "0.0.0.0"
-    await GameServer(arguments.local).run(host, arguments.port)
+    map_port = 0 if arguments.local else arguments.map_port
+    await GameServer(arguments.local).run(host, arguments.port, map_port)
 
 
 if __name__ == "__main__":

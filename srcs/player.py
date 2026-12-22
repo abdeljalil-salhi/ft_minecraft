@@ -289,6 +289,13 @@ class Player(Camera):
         self.fall_speed = 0.0
         self.is_waiting_ground = True
 
+    def teleport(self, position: list) -> None:
+        """After going through a portal. The server made some space there."""
+        self.position = dvec3(*position)
+        self.is_flying = False
+        self.fall_speed = 0.0
+        self.game.mixer.play("portal", volume=0.7)
+
     def move_to_ground(self) -> None:
         """Puts the player on the highest voxel under or above its position."""
         self.is_waiting_ground = False

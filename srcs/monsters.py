@@ -18,9 +18,11 @@ class Kind(Enum):
     PLAYER = 0
     ZOMBIE = 1
     CREEPER = 2
+    ARROW = 3
+    VILLAGER = 4  # Peaceful
 
 
-SPEEDS = {Kind.ZOMBIE: 2.8, Kind.CREEPER: 3.0}
+SPEEDS = {Kind.ZOMBIE: 2.8, Kind.CREEPER: 3.0, Kind.VILLAGER: 2.6}
 SIGHT = 18.0  # The monsters chase the players closer than that
 ATTACK_REACH = 1.6
 ZOMBIE_DAMAGE = 3
@@ -63,6 +65,8 @@ class Monster(Body):
         self.apply_physics(delta_time)
 
     def find_target(self) -> "ServerPlayer | None":
+        if self.kind == Kind.VILLAGER:
+            return None
         players = self.server.players.values()
         closest = min(
             players, key=lambda p: length(p.position - self.position), default=None

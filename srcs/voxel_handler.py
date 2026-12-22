@@ -124,7 +124,8 @@ class VoxelHandler:
 
             # The plants need some soil
             ground = self.world.get_voxel(position.x, position.y - 1, position.z)
-            if self.new_voxel_id >= FIRST_PLANT and ground not in SOILS:
+            is_plant = FIRST_PLANT <= self.new_voxel_id < Texture.PORTAL.value
+            if is_plant and ground not in SOILS:
                 return
 
             # The player can't be walled in by its own voxel

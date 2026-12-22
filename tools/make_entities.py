@@ -3,7 +3,6 @@ Draws the textures of the players and monsters: assets/entities.png
 
 Run it from the root of the project: python3 tools/make_entities.py
 From top to bottom, for each kind: face, head, body, arm, leg (see objects/entities.py).
-The last one is the arrow.
 """
 
 from random import Random
@@ -34,7 +33,7 @@ def with_rectangles(surface: Surface, *rectangles: tuple) -> Surface:
 SKIN, HAIR, WHITE, BLACK = (222, 174, 140), (78, 50, 30), (245, 245, 245), (20, 20, 20)
 SHIRT, TROUSERS, SHOES = (32, 150, 160), (58, 62, 140), (80, 80, 84)
 ROTTEN, OLD_SHIRT, OLD_TROUSERS = (92, 140, 78), (44, 120, 128), (62, 58, 116)
-GREEN = (84, 176, 76)
+GREEN, ROBE = (84, 176, 76), (120, 84, 58)
 
 TEXTURES = [
     # Player
@@ -72,6 +71,18 @@ TEXTURES = [
     with_rectangles(
         noisy((130, 90, 50)), (WHITE, 0, 0, 2, 8), ((170, 172, 180), 7, 0, 1, 8)
     ),
+    # Each kind has 5 textures, but the arrow only needs one
+    *[noisy((130, 90, 50)) for _ in range(4)],
+    # Villager
+    with_rectangles(
+        noisy(SKIN),
+        ((92, 60, 40), 1, 3, 6, 1), (WHITE, 1, 4, 1, 1), ((40, 120, 60), 2, 4, 1, 1),
+        ((40, 120, 60), 5, 4, 1, 1), (WHITE, 6, 4, 1, 1), ((190, 136, 106), 3, 4, 2, 3),
+    ),
+    noisy(SKIN),
+    with_rectangles(noisy(ROBE), ((86, 58, 40), 3, 0, 2, 8)),
+    with_rectangles(noisy(ROBE), (SKIN, 0, 7, 8, 1)),
+    with_rectangles(noisy(ROBE), (SHOES, 0, 7, 8, 1)),
 ]
 
 result = Surface((SIZE, SIZE * len(TEXTURES)))

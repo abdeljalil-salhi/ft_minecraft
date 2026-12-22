@@ -5,10 +5,12 @@ from numpy import array
 
 from objects.texturing import (
     CLOUD_SCALE,
+    NETHER_COLOR,
     SKYBOX_COLOR,
     UNDERWATER_COLOR,
     UNDERWATER_DISTANCE,
 )
+from srcs.nether import is_nether
 from settings import CHUNK_SIZE, RENDER_DISTANCE, SSAO_SAMPLES
 
 if TYPE_CHECKING:
@@ -230,7 +232,11 @@ class Shader:
         self.entity["matrix_view"].write(self.player.matrix_view)
         for shader in (self.chunk, self.water, self.entity):
             shader["is_underwater"] = self.player.is_underwater
+            shader["skybox_color"].write(self.get_fog_color())
         self.clouds["matrix_view"].write(self.player.matrix_view)
+
+    def get_fog_color(self) -> vec3:
+        return NETHER_COLOR if is_nether(self.player.position.x) else SKYBOX_COLOR
 
     def get_program(self, shader_name: str, fragment_name: str = None) -> Program:
         """

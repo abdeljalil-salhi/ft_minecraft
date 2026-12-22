@@ -19,10 +19,11 @@ MUSIC = {
     Biome.DESERT: "music/desert",
     Biome.CANYON: "music/canyon",
     Biome.MOUNTAIN: "music/mountain",
+    Biome.NETHER: "music/nether",
 }
 EFFECTS = (
     *("step_0", "step_1", "step_2", "swim", "splash", "swing", "hurt", "death"),
-    *("zombie", "fuse", "explosion", "bow", "arrow"),
+    *("zombie", "fuse", "explosion", "bow", "arrow", "portal"),
 )
 
 MUSIC_VOLUME = 0.45

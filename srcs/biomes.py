@@ -19,6 +19,7 @@ class Biome(Enum):
     DESERT = 4
     CANYON = 5
     MOUNTAIN = 6
+    NETHER = 7  # Never mixed with the others, see srcs/nether.py
 
 
 # The climate where each biome is found, in the order of `Biome`: (temperature, humidity)
@@ -31,6 +32,9 @@ CLIMATES = (
     (-0.02, -0.34),  # Canyon
     (-0.42, -0.12),  # Mountain
 )
+# Where the Nether is, on the X axis. The normal world ends halfway
+NETHER_X = 200_000 * CHUNK_SIZE
+
 CLIMATE_FREQUENCY = 0.0022  # Higher = smaller biomes, lower = larger biomes
 BLENDING = 28.0  # Higher = sharper transitions between the biomes
 
@@ -108,6 +112,9 @@ def get_column(x: int, z: int) -> tuple:
     Returns:
         tuple: (height, biome): the number of solid voxels, and the closest biome.
     """
+    if x >= NETHER_X // 2:
+        return SEA_LEVEL, Biome.NETHER.value  # The real ground is made of caves
+
     # Climate. The big numbers move each noise somewhere else, else they would be similar
     temperature = noise2(x * CLIMATE_FREQUENCY + 1000.5, z * CLIMATE_FREQUENCY + 0.5)
     humidity = noise2(x * CLIMATE_FREQUENCY + 0.5, z * CLIMATE_FREQUENCY + 2000.5)
