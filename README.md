@@ -37,7 +37,8 @@ change it, 0 to disable it).
 
 ## Items
 
-- **Bow**: left click to shoot, needs arrows
+- **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
+  the further and the stronger. Right click to cancel. Needs arrows
 - **Buckets**: place a source of water, or take it back
 - **Seeds**: on grass or dirt, they grow into wheat. The saplings become trees
 - **Bread**: gives health

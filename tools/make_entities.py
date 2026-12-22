@@ -31,7 +31,8 @@ def with_rectangles(surface: Surface, *rectangles: tuple) -> Surface:
 
 
 SKIN, HAIR, WHITE, BLACK = (222, 174, 140), (78, 50, 30), (245, 245, 245), (20, 20, 20)
-SHIRT, TROUSERS, SHOES = (32, 150, 160), (58, 62, 140), (80, 80, 84)
+SHIRT, CUFF = (32, 150, 160), (22, 112, 122)
+TROUSERS, SHOES = (58, 62, 140), (80, 80, 84)
 ROTTEN, OLD_SHIRT, OLD_TROUSERS = (92, 140, 78), (44, 120, 128), (62, 58, 116)
 GREEN, ROBE = (84, 176, 76), (120, 84, 58)
 
@@ -46,7 +47,7 @@ TEXTURES = [
     ),
     with_rectangles(noisy(HAIR), (SKIN, 0, 6, 8, 2)),
     noisy(SHIRT),
-    with_rectangles(noisy(SKIN), (SHIRT, 0, 0, 8, 3)),
+    with_rectangles(noisy(SKIN), (SHIRT, 0, 0, 8, 5), (CUFF, 0, 5, 8, 1)),
     with_rectangles(noisy(TROUSERS), (SHOES, 0, 7, 8, 1)),
     # Zombie
     with_rectangles(

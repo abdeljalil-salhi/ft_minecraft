@@ -5,6 +5,7 @@ from pygame import (
     K_RSHIFT,
     K_SPACE,
     MOUSEBUTTONDOWN,
+    MOUSEBUTTONUP,
     K_z,
     K_w,
     K_a,
@@ -137,7 +138,15 @@ class Player(Camera):
         Args:
             event: Pygame mouse event.
         """
-        if event.type == MOUSEBUTTONDOWN:
+        hand = self.game.scene.hand
+        if event.type == MOUSEBUTTONUP and event.button == 1:
+            hand.release_string()
+        elif event.type == MOUSEBUTTONDOWN and event.button in (1, 3) and hand.has_bow():
+            if event.button == 1:
+                hand.pull_string()  # The arrow is shot when the button is released
+            else:
+                hand.cancel_shot()
+        elif event.type == MOUSEBUTTONDOWN:
             voxel_handler = self.game.scene.world.voxel_handler
             if event.button == 1:  # Left-click: attack, place or remove voxel
                 entities = self.game.scene.entities

@@ -168,6 +168,17 @@ class VoxelHandler:
             return voxel_id, voxel_index, voxel_local_position, chunk
         return 0, None, None, None
 
+    def get_action(self) -> str:
+        """Returns what the left click does with the selected item."""
+        match self.inventory.get_selected_item():
+            case Item.BOW.value:
+                return "Aim"
+            case Item.BREAD.value:
+                return "Eat"
+            case Item.WATER_BUCKET.value:
+                return "Pour"
+        return "Place" if self.interaction_mode else "Dig"
+
     def use_item(self) -> bool:
         """
         Uses the selected item, if it's not a voxel.
@@ -177,13 +188,6 @@ class VoxelHandler:
         """
         item = self.inventory.get_selected_item()
         network = self.game.network
-
-        if item == Item.BOW.value:
-            if self.inventory.remove(Item.ARROW.value, 1):
-                player = self.game.player
-                network.send({"type": "shoot", "yaw": player.yaw, "pitch": player.pitch})
-                self.game.mixer.play("bow", volume=0.7)
-            return True
 
         if item == Item.BREAD.value:
             if self.game.player.health < 20:

@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING
 
+from objects.hand import Hand
 from objects.hud import HUD
 from objects.clouds import Clouds
 from objects.entities import Entities
@@ -35,6 +36,9 @@ class Scene:
         # The other players and the monsters
         self.entities = Entities(self.game)
 
+        # Our own arm, and what it holds
+        self.hand = Hand(self.game)
+
         # Draws everything above, with the shadows and the effects
         self.renderer = Renderer(self.game)
 
@@ -46,6 +50,7 @@ class Scene:
         self.world.update()  # Update world state (e.g., chunk loading, animations)
         self.voxel_marker.update()  # Update voxel marker position/visibility
         self.entities.update()  # Update the animations
+        self.hand.update()
         self.clouds.update()  # Update clouds (e.g., animated movement)
 
     def render(self) -> None:

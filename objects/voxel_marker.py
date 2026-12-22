@@ -45,6 +45,7 @@ class VoxelMarker:
 
     def render(self) -> None:
         # Render the marker only if a voxel is being hovered over or interacted with
-        if self.handler.voxel_id:
+        # and if the left click can change it
+        if self.handler.voxel_id and self.handler.get_action() in ("Dig", "Place"):
             self.set_uniform()
             self.mesh.render()

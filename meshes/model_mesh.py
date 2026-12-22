@@ -1,0 +1,172 @@
+from random import Random
+from typing import TYPE_CHECKING
+
+from glm import mat4
+from numpy import array
+from pygame import Rect, Surface, image, transform
+
+from objects.icons import (
+    HELD_ARROW,
+    HELD_BOW,
+    HELD_COLORS,
+    ITEM_ICONS,
+    create_icon,
+)
+from objects.items import ITEM_IDS, Item
+from objects.texturing import FIRST_PLANT
+
+if TYPE_CHECKING:
+    from srcs.engine import Engine
+
+PIXELS = 16  # Size of the texture of a voxel, in "big" pixels
+
+SKIN, SHIRT, CUFF = (222, 174, 140), (32, 150, 160), (22, 112, 122)
+ARM_LENGTH = 20  # Longer than the real one: its end must stay out of the screen
+ARM = "arm"
+BOW = "bow"  # Without its string, that moves
+STRING = "string"
+FLYING_ARROW = "arrow"
+
+# For each axis: the 2 axes of its faces, and the side they are seen from
+FACE_AXES = ((2, 1, -1), (0, 2, -1), (0, 1, 1))
+
+
+class ModelMesh:
+    """
+    Draws what is held in the hands. The models are made of colored squares, without any
+    texture. Each one is centered on (0, 0, 0), and its unit is a pixel:
+        - a voxel: a cube with the 16 x 16 pixels of its texture on each side
+        - an item or a plant: its image, with a thickness of 1 pixel
+        - the arm of the player, and the parts of the bow
+    """
+
+    def __init__(self, game: "Engine") -> None:
+        self.context = game.context
+        self.shader = game.shader.model
+        self.atlas = image.load("assets/textures.png")
+        self.vaos = {}  # Each model is built the first time that it's drawn
+
+    def draw(self, model: int | str, matrix: mat4, red: float = 0.0) -> None:
+        """
+        Args:
+            model (int | str): Id of a voxel or an item, ARM, BOW...
+            matrix (mat4): Places the model, relatively to the camera.
+            red (float): 1 when hurt.
+        """
+        if model not in self.vaos:
+            vertices = self.context.buffer(array(self.build(model), dtype="f4"))
+            self.vaos[model] = self.context.vertex_array(
+                self.shader, [(vertices, "3f 3f 3f", "in_position", "in_normal", "in_color")]
+            )
+        self.shader["matrix_model"].write(matrix)
+        self.shader["model_red"] = red
+        self.vaos[model].render()
+
+    def build(self, model: int | str) -> list:
+        if model == ARM:
+            return self.build_arm()
+        if model == BOW:
+            return self.build_image(create_icon(HELD_BOW, 1, HELD_COLORS))
+        if model == FLYING_ARROW:
+            return self.build_image(create_icon(HELD_ARROW, 1))
+        if model == STRING:
+            return self.build_box((1, 1, 1), lambda *_: (236, 236, 236))
+        if model in ITEM_IDS:
+            rows, colors = ITEM_ICONS[Item(model).name]
+            return self.build_image(create_icon(rows, 1, colors))
+        if model >= FIRST_PLANT:
+            return self.build_image(self.get_texture(model, 1))
+        return self.build_voxel(model)
+
+    def get_texture(self, voxel_id: int, column: int) -> Surface:
+        """Column 0 is the bottom of the voxel, 1 its sides and 2 its top."""
+        size = self.atlas.get_width() // 3
+        square = Rect(column * size, voxel_id * size, size, size)
+        return transform.scale(self.atlas.subsurface(square), (PIXELS, PIXELS))
+
+    # ---------------------------------------------------------------- Shapes
+
+    @staticmethod
+    def add_square(vertices: list, corner: list, axis: int, side: int, color) -> None:
+        """Adds a face of 1 x 1 pixel. `corner` is the one with the smallest position."""
+        u, v, visible_side = FACE_AXES[axis]
+        if side != visible_side:
+            u, v = v, u  # Turns the face to the other side
+        normal = [0, 0, 0]
+        normal[axis] = side
+        color = [c / 255 for c in color[:3]]
+        for du, dv in ((0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)):
+            position = list(corner)
+            position[u] += du
+            position[v] += dv
+            vertices += [*position, *normal, *color]
+
+    def build_box(self, size: tuple, get_color) -> list:
+        """`get_color(axis, side, i, j)` gives the color of each pixel of each face."""
+        vertices = []
+        for axis, (u, v, _) in enumerate(FACE_AXES):
+            for side in (-1, 1):
+                for i in range(size[u]):
+                    for j in range(size[v]):
+                        corner = [-size[0] / 2, -size[1] / 2, -size[2] / 2]
+                        corner[u] += i
+                        corner[v] += j
+                        corner[axis] = side * size[axis] / 2
+                        color = get_color(axis, side, i, j)
+                        self.add_square(vertices, corner, axis, side, color)
+        return vertices
+
+    def build_voxel(self, voxel_id: int) -> list:
+        textures = [self.get_texture(voxel_id, column) for column in range(3)]
+
+        def get_color(axis: int, side: int, i: int, j: int) -> tuple:
+            if axis == 1:
+                color = textures[2 if side == 1 else 0].get_at((i, j))
+            else:
+                # Seen from the outside, 2 of the sides are reversed
+                x = PIXELS - 1 - i if (axis == 0) == (side == 1) else i
+                color = textures[1].get_at((x, PIXELS - 1 - j))
+            return color if color.a else (30, 40, 24)  # Holes between the leaves
+
+        return self.build_box((PIXELS,) * 3, get_color)
+
+    def build_arm(self) -> list:
+        """The hand is at the bottom, and the sleeve covers the rest."""
+        rng = Random(3)
+
+        def get_color(axis: int, side: int, i: int, j: int) -> list:
+            height = j if axis != 1 else (0 if side == -1 else ARM_LENGTH)
+            color = SKIN if height < 5 else CUFF if height == 5 else SHIRT
+            change = rng.randint(-8, 8)
+            return [min(max(c + change, 0), 255) for c in color]
+
+        return self.build_box((4, ARM_LENGTH, 4), get_color)
+
+    def build_image(self, surface: Surface) -> list:
+        """Each visible pixel of the image becomes a small cube."""
+        width, height = surface.get_size()
+
+        def is_visible(x: int, y: int) -> bool:
+            if not (0 <= x < width and 0 <= y < height):
+                return False
+            return surface.get_at((x, y)).a > 0
+
+        vertices = []
+        for x in range(width):
+            for y in range(height):
+                if not is_visible(x, y):
+                    continue
+                color = surface.get_at((x, y))
+                # In an image, y goes from top to bottom
+                left, bottom = x - width / 2, height / 2 - 1 - y
+                for side in (-1, 1):
+                    corner = [left, bottom, side / 2]
+                    self.add_square(vertices, corner, 2, side, color)
+                    # The sides, only where there is no other pixel
+                    if not is_visible(x + side, y):
+                        corner = [left + (side == 1), bottom, -0.5]
+                        self.add_square(vertices, corner, 0, side, color)
+                    if not is_visible(x, y - side):
+                        corner = [left, bottom + (side == 1), -0.5]
+                        self.add_square(vertices, corner, 1, side, color)
+        return vertices

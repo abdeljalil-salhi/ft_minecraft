@@ -9,8 +9,9 @@ from settings import GRAVITY
 if TYPE_CHECKING:
     from srcs.game_server import GameServer
 
-ARROW_SPEED = 32.0
-ARROW_DAMAGE = 8
+ARROW_SPEED = 44.0  # When the string is completely pulled
+ARROW_MIN_SPEED = 12.0
+ARROW_DAMAGE = 10  # At the maximum speed
 ARROW_LIFE = 12.0  # In seconds
 ARROW_GRAVITY = GRAVITY * 0.5
 
@@ -19,13 +20,21 @@ class Arrow:
     """An arrow, controlled by the server: it flies until it touches something."""
 
     def __init__(
-        self, server: "GameServer", id: int, position: dvec3, yaw: float, pitch: float
+        self,
+        server: "GameServer",
+        id: int,
+        position: dvec3,
+        yaw: float,
+        pitch: float,
+        power: float,
     ) -> None:
         self.server = server
         self.id = id
         self.position = dvec3(position)
         direction = dvec3(cos(yaw) * cos(pitch), sin(pitch), sin(yaw) * cos(pitch))
-        self.velocity = direction * ARROW_SPEED
+        speed = ARROW_MIN_SPEED + (ARROW_SPEED - ARROW_MIN_SPEED) * power
+        self.velocity = direction * speed
+        self.damage = max(round(ARROW_DAMAGE * speed / ARROW_SPEED), 1)
         self.yaw, self.pitch = yaw, pitch
         self.life = ARROW_LIFE
         self.is_stuck = False
@@ -64,6 +73,6 @@ class Arrow:
         for monster in self.server.monsters.values():
             offset = self.position - monster.position
             if hypot(offset.x, offset.z) < 0.5 and -0.1 < offset.y < 1.9:
-                self.server.hurt_monster(monster, ARROW_DAMAGE, self.velocity)
+                self.server.hurt_monster(monster, self.damage, self.velocity)
                 return True
         return False

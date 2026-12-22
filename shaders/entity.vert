@@ -15,6 +15,7 @@ uniform mat4 matrix_view;
 out vec2 uv;
 out vec3 normal;
 out vec3 relative_position;  // From the camera
+out vec3 model_color;  // Not used here: see model.vert
 flat out int layer;
 flat out float red;
 
@@ -38,4 +39,5 @@ void main()
     if (layer % 5 >= 3 && abs(in_normal.y) > 0.5)
         uv.y = in_normal.y > 0.0 ? 0.1 : 0.9;
     red = in_red;
+    model_color = vec3(0.0);
 }

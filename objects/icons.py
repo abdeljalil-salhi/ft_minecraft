@@ -58,6 +58,22 @@ CURSOR = (
     "     ##    ",
 )
 
+# To shoot
+AIM = (
+    "    ##    ",
+    "   #ww#   ",
+    " ###ww### ",
+    " #      # ",
+    "##  ##  ##",
+    "#w  rr  w#",
+    "#w  rr  w#",
+    "##  ##  ##",
+    " #      # ",
+    " ###ww### ",
+    "   #ww#   ",
+    "    ##    ",
+)
+
 COLORS = {
     "#": (22, 14, 14),
     "r": (222, 32, 38),
@@ -245,3 +261,25 @@ ITEM_ICONS = {
         METAL,
     ),
 }
+
+# The bow in our hand, without its string, and an arrow. They look to the right
+HELD_BOW = (
+    "hhm      ",
+    "  hmm    ",
+    "    mm   ",
+    "     mm  ",
+    "      mm ",
+    "      ccc",
+    "      ccc",
+    "      mm ",
+    "     mm  ",
+    "    mm   ",
+    "  hmm    ",
+    "hhm      ",
+)
+HELD_ARROW = (
+    "ww          g  ",
+    "bbbbbbbbbbbbggg",
+    "ww          g  ",
+)
+HELD_COLORS = WOOD | {"c": (70, 44, 26)}  # Some leather where the hand is

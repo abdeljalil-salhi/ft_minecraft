@@ -120,6 +120,13 @@ class ServerPlayer:
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
 
+    def get_item(self) -> int:
+        """Returns the voxel or the item in its hand, or 0."""
+        if not self.slots or not 0 <= self.selected < len(self.slots):
+            return 0
+        slot = self.slots[self.selected]
+        return slot[0] if slot else 0
+
     def to_dict(self) -> dict:
         """What is saved, to continue from the same point the next time."""
         return {
@@ -397,8 +404,9 @@ class GameServer:
             return
         player.next_shot = now + 0.2
         yaw, pitch = (read_number(message.get(name)) for name in ("yaw", "pitch"))
+        power = min(max(read_number(message.get("power")), 0.0), 1.0)
         eye = player.position + dvec3(0, EYE_HEIGHT - 0.1, 0)
-        self.arrows[self.next_id] = Arrow(self, self.next_id, eye, yaw, pitch)
+        self.arrows[self.next_id] = Arrow(self, self.next_id, eye, yaw, pitch, power)
         self.next_id += 1
         self.send_event("bow", player.id, player.position, player)
 
@@ -621,7 +629,7 @@ class GameServer:
 
     def get_state(self) -> dict:
         """
-        Players: [id, name, health, x, y, z, yaw, pitch]
+        Players: [id, name, health, x, y, z, yaw, pitch, item in the hand]
         Monsters: [id, kind, x, y, z, yaw, is about to explode]
         Arrows: [id, x, y, z, yaw, pitch]
         """
@@ -630,7 +638,7 @@ class GameServer:
             "players": [
                 [p.id, p.name, p.health]
                 + [round(axis, 3) for axis in p.position]
-                + [round(p.yaw, 3), round(p.pitch, 3)]
+                + [round(p.yaw, 3), round(p.pitch, 3), p.get_item()]
                 for p in self.players.values()
             ],
             "monsters": [

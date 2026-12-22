@@ -6,6 +6,7 @@ layout (location = 1) out vec4 fragNormal;  // For the SSAO
 in vec2 uv;
 in vec3 normal;
 in vec3 relative_position;
+in vec3 model_color;
 flat in int layer;
 flat in float red;
 
@@ -24,7 +25,8 @@ uniform float underwater_distance;
 
 void main()
 {
-    vec3 color = texture(unit_texture, vec3(uv, layer)).rgb;
+    // What is held in the hands has no texture
+    vec3 color = layer < 0 ? model_color : texture(unit_texture, vec3(uv, layer)).rgb;
     float sun = 1.0;
     if (shadows_enabled && length(relative_position) < shadow_distance)
     {

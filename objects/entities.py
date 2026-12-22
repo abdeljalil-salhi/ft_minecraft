@@ -2,10 +2,12 @@ from math import exp, floor, hypot, pi, sin
 from random import random
 from typing import TYPE_CHECKING
 
-from glm import dvec3, mat4, normalize, rotate, scale, translate, vec3
+from glm import dvec3, mat4, rotate, scale, translate, vec3
 
 from meshes.entity_mesh import EntityMesh
-from objects.texturing import is_water
+from meshes.model_mesh import BOW
+from objects.items import ITEM_IDS, Item
+from objects.texturing import FIRST_PLANT, is_water
 from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE, PLAYER_WIDTH
 from srcs.physics import get_ground
 
@@ -22,6 +24,7 @@ ARROW_TEXTURE = 15
 PIXEL = 1.8 / 32  # The models are 32 pixels high, for 1.8 voxels
 SWING_TIME = 0.3  # In seconds
 HURT_TIME = 0.35
+ITEM_DISTANCE = 60.0  # What the players hold is not visible further than that
 
 
 class Entity:
@@ -35,6 +38,8 @@ class Entity:
         self.target = dvec3(position)  # Last position received
         self.yaw = self.target_yaw = yaw
         self.pitch = 0.0
+        self.item = 0  # Voxel or item in the hand of a player
+        self.hand = mat4()  # Its position, updated by `get_parts`
         self.is_exploding = False
         self.was_exploding = False  # At the previous frame
 
@@ -110,9 +115,13 @@ class Entity:
         left, right = -step, step
         if self.kind == ZOMBIE:
             left = right = 1.45 + 0.06 * sin(time * 2 + self.id)
+        if self.item:
+            right = right * 0.5 + 0.4  # Holds it in front of the body
         right += sin(self.swing / SWING_TIME * pi) * (1.7 if self.kind == PLAYER else 0.6)
         add(ARM, (4, 12, 4), (0, 22, -6), (0, -4, 0), left)
         add(ARM, (4, 12, 4), (0, 22, 6), (0, -4, 0), right)
+        self.hand = rotate(translate(model, vec3(0, 22, 6)), right, vec3(0, 0, 1))
+        self.hand = translate(self.hand, vec3(0, -9, 0))
         return parts
 
 
@@ -133,7 +142,7 @@ class Entities:
         present = set()
         previous_names = {name for name, _ in self.players}
         self.players = []
-        for id, name, health, x, y, z, yaw, pitch in message["players"]:
+        for id, name, health, x, y, z, yaw, pitch, item in message["players"]:
             self.players.append((name, health))
             if id == self.game.network.id:
                 self.game.player.health = health
@@ -142,6 +151,7 @@ class Entities:
             entity = self.set_entity(id, PLAYER, dvec3(x, y, z), yaw)
             entity.name = name
             entity.pitch = pitch
+            entity.item = item
         names = {name for name, _ in self.players}
         if previous_names:  # Not for the first state
             hud = self.game.scene.hud
@@ -248,8 +258,24 @@ class Entities:
         for entity in self.entities.values():
             if hypot(*(entity.position - eye)) < 200:
                 parts += entity.get_parts(eye, time)
-        parts.append(self.get_own_arm())
         self.mesh.draw(parts)
+        self.render_items(eye)
+
+    def render_items(self, eye: dvec3) -> None:
+        """Draws what the other players hold."""
+        self.game.shader.model["light_distance"] = 1.0
+        for entity in self.entities.values():
+            if not entity.item or hypot(*(entity.position - eye)) > ITEM_DISTANCE:
+                continue
+            red = 1.0 if entity.hurt > 0 else 0.0
+            if entity.item == Item.BOW.value:
+                matrix = translate(entity.hand, vec3(-2, 0, 0))
+                self.game.scene.hand.mesh.draw(BOW, matrix, red)
+                continue
+            is_flat = entity.item in ITEM_IDS or entity.item >= FIRST_PLANT
+            matrix = translate(entity.hand, vec3(3, 1, 0))
+            matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
+            self.game.scene.hand.mesh.draw(entity.item, matrix, red)
 
     def render_shadows(self) -> None:
         """Draws what is close enough to have a shadow, with our own body."""
@@ -259,22 +285,3 @@ class Entities:
             if hypot(*(entity.position - eye)) < ENTITY_SHADOW_DISTANCE:
                 parts += entity.get_parts(eye, time)
         self.mesh.draw(parts, is_shadow=True)
-
-    def get_own_arm(self) -> tuple:
-        """The arm in the corner of the screen, that moves when digging or attacking."""
-        player = self.game.player
-        progress = sin(self.swing / SWING_TIME * pi)
-        # From the hand to the shoulder, outside of the screen
-        axis = normalize(-player.forward - player.up * 0.45 + player.right * 0.15)
-        hand = (
-            player.forward * (0.8 + 0.2 * progress)
-            + player.right * (0.46 - 0.22 * progress)
-            - player.up * (0.34 - 0.14 * progress)
-        )
-        # The columns are the axes of the arm: thickness, length, thickness
-        matrix = mat4(1)
-        matrix[0].xyz = player.up * 0.16
-        matrix[1].xyz = axis * 0.9
-        matrix[2].xyz = player.right * 0.16
-        matrix[3].xyz = hand + axis * 0.45
-        return matrix, PLAYER * 5 + ARM, 1.0 if player.hurt_time > 0 else 0.0

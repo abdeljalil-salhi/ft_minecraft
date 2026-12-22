@@ -30,6 +30,7 @@ class Shader:
         self.hud = self.get_program("hud")
         self.shadow = self.get_program("shadow")
         self.entity = self.get_program("entity")
+        self.model = self.get_program("model", "entity")
         self.entity_shadow = self.get_program("entity_shadow")
         self.sky = self.get_program("screen", "sky")
         self.ssao = self.get_program("screen", "ssao")
@@ -211,7 +212,7 @@ class Shader:
         self.water["unit_texture"] = 2
 
         # The fog is the same for everything in the world
-        for shader in (self.chunk, self.water, self.entity):
+        for shader in (self.chunk, self.water, self.entity, self.model):
             shader["skybox_color"].write(SKYBOX_COLOR)
             shader["render_distance"] = RENDER_DISTANCE * CHUNK_SIZE
             shader["underwater_color"].write(UNDERWATER_COLOR)
@@ -230,7 +231,8 @@ class Shader:
         self.voxel_marker["matrix_view"].write(self.player.matrix_view)
         self.water["matrix_view"].write(self.player.matrix_view)
         self.entity["matrix_view"].write(self.player.matrix_view)
-        for shader in (self.chunk, self.water, self.entity):
+        self.model["matrix_view"].write(self.player.matrix_view)
+        for shader in (self.chunk, self.water, self.entity, self.model):
             shader["is_underwater"] = self.player.is_underwater
             shader["skybox_color"].write(self.get_fog_color())
         self.clouds["matrix_view"].write(self.player.matrix_view)

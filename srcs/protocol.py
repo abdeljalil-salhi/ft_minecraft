@@ -8,7 +8,7 @@ Client -> server
     edits    voxels                    Voxels changed: [[x, y, z, voxel id], ...]
     swing                              The player moved its arm (to dig or attack)
     attack   id                        The player hit a monster
-    shoot    yaw, pitch                An arrow, with the bow
+    shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
     eat                                Some bread: gives health
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 

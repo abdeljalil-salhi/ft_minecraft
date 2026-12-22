@@ -153,7 +153,8 @@ class Renderer:
            faces) and the depth are kept too, for the next step
         3. The SSAO: darkens the corners, by looking at the depth around each pixel
         4. The sky, the clouds, the water: they are not affected by the SSAO
-        5. A copy to the screen, then the HUD
+        5. Our own hand, over everything else
+        6. A copy to the screen, then the HUD
     """
 
     def __init__(self, game: "Engine") -> None:
@@ -221,15 +222,15 @@ class Renderer:
         chunk["entity_shadow_distance"] = ENTITY_SHADOW_DISTANCE
         self.shader.entity_shadow["matrix_light"].write(self.entity_shadow_map.matrix)
 
-        self.shader.entity["shadow_map"] = SHADOW_UNITS[0]
-        self.shader.entity["shadow_matrix"].write(self.shadow_maps[0].matrix)
-        self.shader.entity["shadow_distance"] = SHADOW_DISTANCES[0]
+        for shader in (self.shader.entity, self.shader.model):
+            shader["shadow_map"] = SHADOW_UNITS[0]
+            shader["shadow_matrix"].write(self.shadow_maps[0].matrix)
+            shader["shadow_distance"] = SHADOW_DISTANCES[0]
+            shader["matrix_projection"].write(projection)
+            shader["sun_direction"].write(SUN_DIRECTION)
+            shader["unit_texture"] = ENTITY_UNIT
 
         self.shader.shadow["unit_texture_array"] = 1
-
-        self.shader.entity["matrix_projection"].write(projection)
-        self.shader.entity["sun_direction"].write(SUN_DIRECTION)
-        self.shader.entity["unit_texture"] = ENTITY_UNIT
 
         self.shader.sky["horizon_color"].write(SKYBOX_COLOR)
         self.shader.sky["sun_direction"].write(SUN_DIRECTION)
@@ -267,7 +268,9 @@ class Renderer:
             chunk[f"shadow_offset_{i}"].write(offset)
             if i == 0:
                 self.shader.entity["shadow_offset"].write(offset)
+                self.shader.model["shadow_offset"].write(offset)
         self.shader.entity["shadows_enabled"] = self.shadows_enabled
+        self.shader.model["shadows_enabled"] = self.shadows_enabled
 
         rotation = mat3(player.matrix_view)
         self.shader.sky["inverse_view"].write(inverse(rotation))
@@ -308,6 +311,7 @@ class Renderer:
         scene.world.render_water()
         self.context.enable(CULL_FACE)
         scene.voxel_marker.render()
+        self.render_hand(scene)
 
         self.context.copy_framebuffer(self.context.screen, self.color_framebuffer)
         self.context.screen.use()
@@ -316,6 +320,16 @@ class Renderer:
         if self.game.inventory_screen.is_open:
             self.game.inventory_screen.render()
         self.context.enable(DEPTH_TEST)
+
+    def render_hand(self, scene: "Scene") -> None:
+        """Forgets the depth of the world first: else the hand would go in the walls."""
+        framebuffer = self.scene_framebuffer
+        framebuffer.color_mask = (False,) * 4  # Keep the colors
+        framebuffer.clear(depth=1.0)
+        framebuffer.color_mask = (True,) * 4
+        framebuffer.use()  # Applies the mask
+        self.shader.model["light_distance"] = 0.0
+        scene.hand.render()
 
     def render_ssao(self) -> None:
         self.context.disable(DEPTH_TEST)

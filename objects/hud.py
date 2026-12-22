@@ -6,7 +6,7 @@ from moderngl import Texture as Image
 from pygame import SRCALPHA, Rect, Surface, draw, image, transform
 
 from meshes.hud_item_mesh import HUDItemMesh
-from objects.icons import CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
+from objects.icons import AIM, CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_name
 from objects.texturing import FIRST_PLANT, Texture
@@ -87,8 +87,10 @@ class HUD:
         half_heart.blit(full_heart, (0, 0), half)
         # The index is the number of points
         self.hearts = [create_image(i) for i in (empty_heart, half_heart, full_heart)]
-        # The index is `VoxelHandler.interaction_mode`
-        self.mode_images = [create_image(create_icon(i, 3)) for i in (PICKAXE, CUBE)]
+        self.mode_images = {
+            name: create_image(create_icon(icon, 3))
+            for name, icon in (("Dig", PICKAXE), ("Place", CUBE), ("Aim", AIM))
+        }
 
         # Red borders when hurt: transparent in the center
         hurt = Surface((64, 36), SRCALPHA)
@@ -232,10 +234,15 @@ class HUD:
             self.render_image(left + i * (heart.width + 2), y, heart)
 
         # What the left click does
-        mode = self.game.scene.world.voxel_handler.interaction_mode
-        mode_image = self.mode_images[mode]
+        action = self.game.scene.world.voxel_handler.get_action()
+        mode_image = self.mode_images.get(action)
+        if mode_image is None:  # Eat, Pour: the image of the item itself
+            mode_image = self.get_item_image(inventory.get_selected_item())
         self.render_image(left + width - mode_image.width, y, mode_image)
-        label = self.game.textures.get_text(("Dig", "Place")[mode])
+        text = action
+        if action == "Aim":
+            text = f"Arrows: {inventory.count(Item.ARROW.value)}"
+        label = self.game.textures.get_text(text)
         self.render_image(
             left + width - mode_image.width - label.width - 8, y + 10, label
         )
@@ -253,6 +260,9 @@ class HUD:
 
     def render_crosshair(self) -> None:
         """Renders a cross in the center of the screen, visible on any background."""
+        if self.game.scene.hand.has_bow():
+            self.render_aim()
+            return
         x, y = self.width // 2, self.height // 2
         dark, light = vec4(0, 0, 0, 0.45), vec4(0.95, 0.95, 0.95, 0.95)
         for border, color in ((1, dark), (0, light)):
@@ -260,6 +270,33 @@ class HUD:
                 self.game.shader.render_2d_quad(
                     x - w / 2 - border,
                     y - h / 2 - border,
+                    w + 2 * border,
+                    h + 2 * border,
+                    color,
+                )
+
+    def render_aim(self) -> None:
+        """
+        Renders the crosshair of the bow: a point and 4 lines, that get closer when the
+        string is pulled. Yellow at full power, and red without any arrow.
+        """
+        power = self.game.scene.hand.power
+        light = vec4(0.95, 0.95, 0.95, 0.95)
+        if not self.game.inventory.count(Item.ARROW.value):
+            light = vec4(0.95, 0.25, 0.2, 0.95)
+        elif power > 0.95:
+            light = vec4(1.0, 0.82, 0.2, 1.0)
+        x, y = self.width // 2, self.height // 2
+        gap = round(24 - 16 * power)  # From the center to the lines
+        shapes = [(-2, -2, 4, 4)]
+        for side in (-1, 1):
+            start = gap if side == 1 else -gap - 12
+            shapes += [(start, -1, 12, 2), (-1, start, 2, 12)]
+        for border, color in ((1, vec4(0, 0, 0, 0.45)), (0, light)):
+            for left, bottom, w, h in shapes:
+                self.game.shader.render_2d_quad(
+                    x + left - border,
+                    y + bottom - border,
                     w + 2 * border,
                     h + 2 * border,
                     color,
