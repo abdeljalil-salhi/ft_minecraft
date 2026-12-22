@@ -57,6 +57,33 @@ class Save:
             "CREATE TABLE IF NOT EXISTS players (name TEXT PRIMARY KEY, data TEXT)"
         )
 
+        self.database.execute(
+            "CREATE TABLE IF NOT EXISTS info (name TEXT PRIMARY KEY, value REAL)"
+        )
+
+    def load_number(self, name: str, default: float) -> float:
+        """Returns what was given to `save_number`, about the world itself."""
+        if self.database is None:
+            return default
+        try:
+            row = self.database.execute(
+                "SELECT value FROM info WHERE name = ?", (name,)
+            ).fetchone()
+            return float(row[0]) if row else default
+        except (Error, TypeError, ValueError) as error:
+            print(f"{name} could not be loaded: {error}")
+            return default
+
+    def save_number(self, name: str, value: float) -> None:
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "INSERT OR REPLACE INTO info VALUES (?, ?)", (name, value)
+            )
+        except Error as error:
+            print(f"{name} could not be saved: {error}")
+
     def load_edits(self) -> dict[tuple, dict[int, int]]:
         """Returns all the changes: {chunk position: {voxel index: voxel id}}"""
         edits = {}

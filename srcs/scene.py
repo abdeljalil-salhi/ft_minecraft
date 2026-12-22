@@ -4,6 +4,7 @@ from objects.hand import Hand
 from objects.hud import HUD
 from objects.clouds import Clouds
 from objects.entities import Entities
+from objects.sky import Sky
 from objects.voxel_marker import VoxelMarker
 from srcs.renderer import Renderer
 from srcs.world import World
@@ -30,6 +31,9 @@ class Scene:
         # Create the voxel marker (e.g., for block highlighting/placement)
         self.voxel_marker = VoxelMarker(self.world.voxel_handler)
 
+        # The time of the day, and the colors of everything
+        self.sky = Sky(self.game)
+
         # Create cloud system (procedural sky clouds)
         self.clouds = Clouds(self.game)
 
@@ -47,6 +51,7 @@ class Scene:
         Update the game world and all its dynamic components.
         Called once every frame before rendering.
         """
+        self.sky.update()  # The time passes
         self.world.update()  # Update world state (e.g., chunk loading, animations)
         self.voxel_marker.update()  # Update voxel marker position/visibility
         self.entities.update()  # Update the animations

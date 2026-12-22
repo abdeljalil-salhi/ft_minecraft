@@ -7,6 +7,7 @@ uniform mat4 matrix_projection;                 // Projection matrix (perspectiv
 uniform mat4 matrix_view;                       // View matrix (camera)
 uniform mat4 matrix_model;                      // Position of the chunk
 
+out vec3 relative_position;                     // From the camera
 out vec2 uv;                                    // Pass texture coordinates to fragment shader
 
 void main(void)
@@ -29,5 +30,6 @@ void main(void)
     // Height of the water (see `get_water_height`)
     position.y -= 1.0 - float((packed_data >> 6u) & 255u) / 8.0;
 
-    gl_Position = matrix_projection * matrix_view * matrix_model * vec4(position, 1.0);
+    relative_position = (matrix_model * vec4(position, 1.0)).xyz;
+    gl_Position = matrix_projection * matrix_view * vec4(relative_position, 1.0);
 }

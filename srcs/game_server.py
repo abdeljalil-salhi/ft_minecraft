@@ -10,9 +10,17 @@ from glm import dvec3, length, normalize
 from numpy import ndarray
 
 from objects.texturing import FIRST_PLANT, Texture, is_solid, is_water
-from settings import CHUNK_SIZE, EYE_HEIGHT, SEA_LEVEL, WORLD_HEIGHT, WORLD_VERSION
+from settings import (
+    CHUNK_SIZE,
+    DAY_LENGTH,
+    EYE_HEIGHT,
+    SEA_LEVEL,
+    WORLD_HEIGHT,
+    WORLD_VERSION,
+)
 from srcs.arrows import Arrow
 from srcs.biomes import get_column
+from srcs.daytime import START_TIME, get_sun_direction, is_night
 from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
 from srcs.nether import get_other_side, is_nether
@@ -42,6 +50,9 @@ MONSTERS_PER_PLAYER = 5
 SPAWN_PERIOD = 3.0  # In seconds
 SPAWN_DISTANCES = (22.0, 42.0)
 DESPAWN_DISTANCE = 80.0
+HIDDEN_DISTANCE = 28.0  # Further, those who should not be out at this hour disappear
+BURNING_SUN_HEIGHT = 0.12  # The zombies burn when the sun is above this height
+BURNING_DAMAGE = 3  # Every second
 
 MAX_LOADED_CHUNKS = 400
 MAX_ARROWS = 100
@@ -174,6 +185,7 @@ class GameServer:
         self.is_local = is_local  # Stops when the last player leaves
         self.world = ServerWorld(file or WorldFile("world"))
         self.is_paused = False  # Only for a local server
+        self.time = self.world.save.load_number("time", START_TIME) % 1
         self.players: dict[int, ServerPlayer] = {}
         self.monsters: dict[int, Monster] = {}
         self.arrows: dict[int, Arrow] = {}
@@ -343,6 +355,8 @@ class GameServer:
                 player.selected = int(read_number(message.get("selected")))
 
     def save_players(self) -> None:
+        """With the time of the day."""
+        self.world.save.save_number("time", self.time)
         for player in self.players.values():
             self.world.save.save_player(player.name, player.to_dict())
 
@@ -454,7 +468,10 @@ class GameServer:
 
     def light_tnt(self, x: int, y: int, z: int, fuse: float = TNT_FUSE) -> bool:
         """Replaces the voxel by a `Tnt`, that explodes later. False if it's not TNT."""
-        if len(self.tnt) >= MAX_TNT or self.world.get_voxel(x, y, z) != Texture.TNT.value:
+        if (
+            len(self.tnt) >= MAX_TNT
+            or self.world.get_voxel(x, y, z) != Texture.TNT.value
+        ):
             return False
         self.edit_voxels([[x, y, z, 0]])
         self.tnt[self.next_id] = Tnt(self, dvec3(x + 0.5, y, z + 0.5), fuse)
@@ -469,7 +486,9 @@ class GameServer:
             if tnt.fuse <= 0 and explosions < MAX_EXPLOSIONS:
                 explosions += 1
                 del self.tnt[id]
-                self.explode(id, tnt.position + dvec3(0, 0.5, 0), TNT_RADIUS, TNT_DAMAGE)
+                self.explode(
+                    id, tnt.position + dvec3(0, 0.5, 0), TNT_RADIUS, TNT_DAMAGE
+                )
 
     def explode_creeper(self, monster: Monster) -> None:
         self.monsters.pop(monster.id, None)
@@ -531,6 +550,7 @@ class GameServer:
                 print_exc()
 
     def update(self, delta_time: float, now: float) -> None:
+        self.time = (self.time + delta_time / DAY_LENGTH) % 1
         if self.is_ready:
             self.update_monsters(delta_time, now)
             for arrow in list(self.arrows.values()):
@@ -638,7 +658,9 @@ class GameServer:
                 (length(p.position - monster.position) for p in self.players.values()),
                 default=DESPAWN_DISTANCE + 1,
             )
-            if distance > DESPAWN_DISTANCE:
+            if distance > DESPAWN_DISTANCE or (
+                distance > HIDDEN_DISTANCE and not self.is_kind_out(monster)
+            ):
                 self.monsters.pop(monster.id, None)
             elif monster.id in self.monsters:
                 monster.update(delta_time)
@@ -680,12 +702,40 @@ class GameServer:
         if not is_solid(ground) or ground in leaves:
             return
 
-        kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
-        if is_village_position(self.world.seed, x, z):
+        is_dark = is_night(self.time) or is_nether(x)
+        if is_village_position(self.world.seed, x, z) and not is_dark:
             kind = Kind.VILLAGER
+        elif is_dark:
+            kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
+        else:
+            return  # Nothing dangerous appears during the day
         position = dvec3(x + 0.5, y + 1, z + 0.5)
         self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
         self.next_id += 1
+
+    def is_kind_out(self, monster: Monster) -> bool:
+        """The villagers live during the day, and the others at night or in the Nether."""
+        if is_nether(monster.position.x):
+            return True
+        return is_night(self.time) != (monster.kind == Kind.VILLAGER)
+
+    def is_in_sun(self, position: dvec3) -> bool:
+        """Is there nothing between this position and the sky, during the day?"""
+        x, y, z = (floor(axis) for axis in position)
+        if get_sun_direction(self.time).y < BURNING_SUN_HEIGHT or is_nether(x):
+            return False
+        return all(
+            self.world.get_voxel(x, height, z) == 0
+            or self.world.get_voxel(x, height, z) >= FIRST_PLANT
+            for height in range(max(y + 1, 0), WORLD_HEIGHT * CHUNK_SIZE)
+        )
+
+    def burn(self, monster: Monster) -> None:
+        monster.health -= BURNING_DAMAGE
+        if monster.health <= 0:
+            self.monsters.pop(monster.id, None)
+        name = "death" if monster.health <= 0 else "hurt"
+        self.send_event(name, monster.id, monster.position)
 
     def heal_players(self, now: float) -> None:
         for player in self.players.values():
@@ -696,12 +746,13 @@ class GameServer:
     def get_state(self) -> dict:
         """
         Players: [id, name, health, x, y, z, yaw, pitch, item in the hand]
-        Monsters: [id, kind, x, y, z, yaw, is about to explode]
+        Monsters: [id, kind, x, y, z, yaw, is about to explode, is burning]
         Arrows: [id, x, y, z, yaw, pitch]
         TNT: [id, x, y, z, seconds before the explosion]
         """
         return {
             "type": "state",
+            "time": round(self.time, 6),
             "players": [
                 [p.id, p.name, p.health]
                 + [round(axis, 3) for axis in p.position]
@@ -711,7 +762,7 @@ class GameServer:
             "monsters": [
                 [m.id, m.kind.value]
                 + [round(axis, 3) for axis in m.position]
-                + [round(m.yaw, 3), m.fuse > 0]
+                + [round(m.yaw, 3), m.fuse > 0, m.is_burning]
                 for m in self.monsters.values()
             ],
             "arrows": [

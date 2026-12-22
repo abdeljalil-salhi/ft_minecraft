@@ -52,6 +52,8 @@ class Monster(Body):
         self.is_on_ground = False
         self.cooldown = 0.0
         self.fuse = 0.0
+        self.is_burning = False  # The zombies can't stay in the sun
+        self.next_burn = uniform(0, 1)  # Seconds before the next check
         self.next_decision = 0.0  # Seconds before choosing another direction
 
     def update(self, delta_time: float) -> None:
@@ -63,6 +65,20 @@ class Monster(Body):
             self.fuse = 0.0
             self.wander(delta_time)
         self.apply_physics(delta_time)
+        if self.kind == Kind.ZOMBIE:
+            self.update_burning(delta_time)
+
+    def update_burning(self, delta_time: float) -> None:
+        self.next_burn -= delta_time
+        if self.next_burn > 0:
+            return
+        self.next_burn = 1.0
+        # The water protects them, and so do the trees and the roofs
+        self.is_burning = not self.is_in_water(0.9) and self.server.is_in_sun(
+            self.position + dvec3(0, 1, 0)
+        )
+        if self.is_burning:
+            self.server.burn(self)
 
     def find_target(self) -> "ServerPlayer | None":
         if self.kind == Kind.VILLAGER:

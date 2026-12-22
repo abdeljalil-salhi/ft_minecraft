@@ -1,5 +1,5 @@
 from math import cos, pi, sin
-from random import uniform
+from random import random, uniform
 
 from glm import dvec3, rotate, scale, translate, vec3
 
@@ -47,6 +47,14 @@ class Particles:
         for _ in range(45):
             self.particles.append(Particle(position, uniform(2, 11), SMOKE, uniform(0.8, 2.2)))
         self.particles = self.particles[-MAX_PARTICLES:]
+
+    def add_flames(self, position: dvec3, delta_time: float) -> None:
+        """Around a burning monster: about 25 per second, whatever the FPS."""
+        if random() > 25 * delta_time or len(self.particles) >= MAX_PARTICLES:
+            return
+        offset = dvec3(uniform(-0.35, 0.35), uniform(0.2, 1.8), uniform(-0.35, 0.35))
+        texture = FIRE if random() < 0.75 else SMOKE
+        self.particles.append(Particle(position + offset, 0.8, texture, uniform(0.3, 0.7)))
 
     def update(self, delta_time: float) -> None:
         for particle in self.particles:

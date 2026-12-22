@@ -5,8 +5,12 @@ from glm import normalize, vec3
 # Color constants
 SKYBOX_COLOR = vec3(0.58, 0.83, 0.99)
 
-# From the ground to the sun
+# From the ground to the sun, where the time doesn't change: the Nether, the inventory
 SUN_DIRECTION = normalize(vec3(0.55, 0.75, 0.35))
+
+# Light on the voxels during the day: from the sun, and from the whole sky (in the shadow)
+SUN_LIGHT = vec3(1.0, 0.94, 0.82)
+SKY_LIGHT = vec3(0.38, 0.43, 0.52)
 
 
 # Textures IDs

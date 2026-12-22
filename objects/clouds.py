@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 from glm import vec3
 
 from meshes.cloud_mesh import CloudMesh
-from objects.texturing import CLOUD_COLOR, CLOUD_SPEED
+from objects.texturing import CLOUD_SPEED
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -29,7 +29,6 @@ class Clouds:
         self.mesh.follow(self.game.player.position, drift)
         self.mesh.shader["drift"] = drift
         self.mesh.shader["camera"].write(vec3(self.game.player.eye))
-        self.mesh.shader["cloud_color"] = CLOUD_COLOR
 
     def render(self) -> None:
         """

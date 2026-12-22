@@ -295,6 +295,7 @@ class Engine:
             match message["type"]:
                 case "state":
                     self.scene.entities.set_state(message)
+                    self.scene.sky.receive_time(message["time"])
                 case "edits":
                     self.scene.world.set_voxels(message["voxels"])
                 case "event":

@@ -13,6 +13,7 @@ uniform float drift;                   // Distance the clouds have moved since t
 uniform float cloud_scale;             // Scale factor for cloud size/spacing
 
 out float brightness;
+out vec3 relative_position;            // From the camera
 
 const float brightnesses[3] = float[3](1.0, 0.8, 0.9);
 
@@ -29,6 +30,7 @@ void main(void)
 
     // Relative to the camera, like everything else
     position -= camera;
+    relative_position = position;
 
     // Final position in clip space (applies camera projection)
     gl_Position = matrix_projection * matrix_view * vec4(position, 1.0);

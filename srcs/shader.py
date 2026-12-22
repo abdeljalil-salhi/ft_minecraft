@@ -5,12 +5,12 @@ from numpy import array
 
 from objects.texturing import (
     CLOUD_SCALE,
-    NETHER_COLOR,
     SKYBOX_COLOR,
-    UNDERWATER_COLOR,
+    SKY_LIGHT,
+    SUN_DIRECTION,
+    SUN_LIGHT,
     UNDERWATER_DISTANCE,
 )
-from srcs.nether import is_nether
 from settings import CHUNK_SIZE, SSAO_SAMPLES
 
 if TYPE_CHECKING:
@@ -159,6 +159,9 @@ class Shader:
         shader["is_underwater"] = False
         shader["shadows_enabled"] = False
         shader["skybox_color"].write(SKYBOX_COLOR)
+        shader["sunset"] = 0.0
+        # The items are always lit like during the day
+        self.set_light(SUN_DIRECTION, SUN_LIGHT, SKY_LIGHT)
 
         # Create a model matrix to position and scale the cube
         model = mat4(1.0)
@@ -213,11 +216,8 @@ class Shader:
 
         # The fog is the same for everything in the world
         for shader in (self.chunk, self.water, self.entity, self.model):
-            shader["skybox_color"].write(SKYBOX_COLOR)
-            shader["underwater_color"].write(UNDERWATER_COLOR)
             shader["underwater_distance"] = UNDERWATER_DISTANCE
 
-        self.clouds["skybox_color"].write(SKYBOX_COLOR)
         self.clouds["cloud_scale"] = CLOUD_SCALE
 
     def set_projection(self, projection: mat4) -> None:
@@ -248,11 +248,13 @@ class Shader:
         self.model["matrix_view"].write(player.matrix_view)
         for shader in (self.chunk, self.water, self.entity, self.model):
             shader["is_underwater"] = player.is_underwater
-            shader["skybox_color"].write(self.get_fog_color())
         self.clouds["matrix_view"].write(player.matrix_view)
 
-    def get_fog_color(self) -> vec3:
-        return NETHER_COLOR if is_nether(self.game.player.position.x) else SKYBOX_COLOR
+    def set_light(self, direction: vec3, sun_light: vec3, sky_light: vec3) -> None:
+        """Changes the light of the voxels (see objects/sky.py)."""
+        self.chunk["sun_direction"].write(direction)
+        self.chunk["sun_light"].write(sun_light)
+        self.chunk["sky_light"].write(sky_light)
 
     def get_program(self, shader_name: str, fragment_name: str = None) -> Program:
         """
@@ -275,6 +277,9 @@ class Shader:
 
         with open(f"shaders/{fragment_name or shader_name}.frag", "r") as f:
             fragment_shader = f.read()
+        # A common part of several shaders
+        with open("shaders/horizon.glsl", "r") as f:
+            fragment_shader = fragment_shader.replace("#include horizon.glsl", f.read())
         # The size of an array has to be written in the shader itself
         fragment_shader = fragment_shader.replace("SSAO_SAMPLES", str(SSAO_SAMPLES))
 

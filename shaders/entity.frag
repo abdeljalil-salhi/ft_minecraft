@@ -17,11 +17,16 @@ uniform sampler2DShadow shadow_map;  // The one of the chunks
 uniform mat4 shadow_matrix;
 uniform vec3 shadow_offset;
 uniform float shadow_distance;
-uniform vec3 skybox_color;
+uniform vec3 sun_tint;  // Color of the light: white during the day
+uniform vec3 sky_tint;
 uniform float render_distance;
 uniform bool is_underwater;
 uniform vec3 underwater_color;
 uniform float underwater_distance;
+
+#include horizon.glsl
+
+const int FIRE = 25;  // Texture that gives its own light
 
 void main()
 {
@@ -33,7 +38,8 @@ void main()
         vec3 position = relative_position + shadow_offset + normal * 0.06;
         sun = texture(shadow_map, (shadow_matrix * vec4(position, 1.0)).xyz * 0.5 + 0.5);
     }
-    color *= 0.5 + 0.15 * sun + 0.4 * sun * max(dot(normal, sun_direction), 0.0);
+    if (layer != FIRE)
+        color *= 0.5 * sky_tint + sun_tint * sun * (0.15 + 0.4 * max(dot(normal, sun_direction), 0.0));
     if (red < 0.0)
         color = mix(color, vec3(1.0), -0.6 * red);  // The TNT flashes in white
     else
@@ -41,7 +47,7 @@ void main()
 
     // Same fog as the chunks (see chunk.frag)
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;
-    color = mix(color, skybox_color, 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0)));
+    color = mix(color, get_horizon_color(relative_position), 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0)));
     if (is_underwater)
         color = mix(color, underwater_color, 1.0 - exp2(-3.0 * fog_distance / underwater_distance));
 

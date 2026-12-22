@@ -13,8 +13,7 @@ const vec3 inv_gamma = 1.0 / gamma;    // Inverse for linear-to-sRGB conversion
 uniform sampler2D unit_no_texture;
 // Texture sampler for texture array
 uniform sampler2DArray unit_texture_array;
-// Skybox color for fog effect
-uniform vec3 skybox_color;
+#include horizon.glsl
 // Distance where the chunks stop being loaded, hidden by the fog
 uniform float render_distance;
 // Set when the camera is under the water
@@ -39,7 +38,9 @@ flat in int face_id;   // Face direction index (0–5)
 uniform int shading_mode;
 
 // Sun and shadows (see srcs/renderer.py)
-uniform vec3 sun_direction;
+uniform vec3 sun_direction;            // Or the direction of the moon
+uniform vec3 sun_light;                // Color of its light
+uniform vec3 sky_light;                // Light received everywhere, even in the shadow
 uniform bool shadows_enabled;
 uniform sampler2DShadow shadow_map_0;  // Precise, around the player
 uniform sampler2DShadow shadow_map_1;  // Larger
@@ -57,9 +58,6 @@ const vec3 normals[7] = vec3[7](
     vec3(0, 1, 0), vec3(0, -1, 0), vec3(1, 0, 0), vec3(-1, 0, 0),
     vec3(0, 0, -1), vec3(0, 0, 1), vec3(0, 1, 0)
 );
-
-const vec3 SUN_COLOR = vec3(1.0, 0.94, 0.82);
-const vec3 SKY_COLOR = vec3(0.38, 0.43, 0.52);  // Light received in the shadow
 
 // Average of 9 points of the shadow map, to have soft borders
 float read_shadow_map(sampler2DShadow shadow_map, vec3 position)
@@ -137,7 +135,7 @@ void main()
         if (sun > 0.0)
             sun *= get_sun_light(normal);
         // The sky lights the top of the voxels more than the sides and the bottom
-        vec3 light = SKY_COLOR * (0.8 + 0.2 * normal.y + 0.06 * normal.x) + SUN_COLOR * sun;
+        vec3 light = sky_light * (0.8 + 0.2 * normal.y + 0.06 * normal.x) + sun_light * sun;
         texture_color *= light;
     }
     texture_color *= shading;
@@ -148,7 +146,7 @@ void main()
     // The power of 4 keeps the fog light nearby, and makes it thick only near the edge
     float fog = 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0));
     // The sky color is in sRGB, it has to be linear like the texture color
-    texture_color = mix(texture_color, pow(skybox_color, gamma), fog);
+    texture_color = mix(texture_color, pow(get_horizon_color(relative_position), gamma), fog);
 
     // Under the water: everything is blue, and disappears quickly with the distance
     if (is_underwater)

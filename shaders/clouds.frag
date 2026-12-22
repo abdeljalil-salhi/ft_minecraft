@@ -3,12 +3,13 @@
 // Output color of the pixel
 layout (location = 0) out vec4 fragColor;
 
-// Skybox color (background color)
-uniform vec3 skybox_color;
+#include horizon.glsl
+
 // Cloud color
 uniform vec3 cloud_color;
 
 in float brightness;  // Depends on the face
+in vec3 relative_position;
 
 void main(void)
 {
@@ -19,7 +20,7 @@ void main(void)
     // The further the cloud, the more it blends with the sky
     vec3 color = mix(
         cloud_color * brightness,
-        skybox_color,
+        get_horizon_color(relative_position),
         1.0 - exp(-0.000001 * fog_distance * fog_distance)
     );
 

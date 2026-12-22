@@ -19,7 +19,6 @@ from numpy import array, clip, frombuffer, linspace, ndarray, pad, sqrt  # noqa:
 from pygame import HIDDEN, Surface, image, surfarray, transform  # noqa: E402
 
 from objects.menu import PANORAMA  # noqa: E402
-from objects.texturing import SKYBOX_COLOR  # noqa: E402
 from settings import FAR, NEAR  # noqa: E402
 from srcs.engine import Engine  # noqa: E402
 from srcs.worlds import create_world, delete_world  # noqa: E402
@@ -39,9 +38,10 @@ RENDER_DISTANCE = 20  # In chunks. More than in the game: it only has to be draw
 # blurry as possible after the second one
 BLUR_DISTANCES = (60, 350)
 BLUR_RADIUS = 3  # In pixels of the final image
-HAZE = 0.22  # Part of the color of the sky added to what is far
+FOG_DISTANCE = 15  # In chunks. Less than RENDER_DISTANCE: more fog than in the game
+TIME = 0.735  # A bit before the sunset (see srcs/daytime.py)
 GLOW = 0.16  # Light around what is bright
-WARMTH = (1.03, 1.0, 0.98)  # Red, green, blue
+WARMTH = (1.18, 1.13, 1.08)  # Red, green, blue: also a bit lighter
 POSITION = (0, 82, 0)
 # Direction of the camera, and what is at the top of the photo
 SIDES = (
@@ -81,10 +81,6 @@ def develop(colors: ndarray, distances: ndarray) -> ndarray:
     weight = depth + 0.001
     soft = blur(colors * weight, BLUR_RADIUS) / blur(weight, BLUR_RADIUS)
     colors = colors + (soft - colors) * depth
-
-    # The sky is not affected by the haze: it's already its color
-    is_ground = (distances < FAR * 0.9)[..., None]
-    colors += (array(SKYBOX_COLOR) - colors) * HAZE * depth * is_ground
 
     # What is bright shines on what is around
     glow = blur(clip(colors - 0.55, 0, 1), 40)
@@ -156,6 +152,8 @@ def main() -> None:
     game.player.tan_x = game.player.tan_y = tangent
     game.player.frustum.update(game.player)
     game.shader.set_projection(game.player.get_projection(tangent))
+    game.shader.set_render_distance(FOG_DISTANCE)
+    game.scene.sky.set_time(TIME)
     game.scene.clouds.update()
 
     for i, side in enumerate(SIDES):

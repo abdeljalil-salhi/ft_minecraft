@@ -44,6 +44,7 @@ class Entity:
         self.item = 0  # Voxel or item in the hand of a player
         self.hand = mat4()  # Its position, updated by `get_parts`
         self.is_exploding = False
+        self.is_burning = False
         self.was_exploding = False  # At the previous frame
 
         self.walk = 0.0  # Progress of the steps
@@ -167,10 +168,11 @@ class Entities:
                 hud.add_message(f"{name} joined the game")
             for name in previous_names - names:
                 hud.add_message(f"{name} left the game")
-        for id, kind, x, y, z, yaw, is_exploding in message["monsters"]:
+        for id, kind, x, y, z, yaw, is_exploding, is_burning in message["monsters"]:
             present.add(id)
             entity = self.set_entity(id, kind, dvec3(x, y, z), yaw)
             entity.is_exploding = is_exploding
+            entity.is_burning = is_burning
         for id, x, y, z, yaw, pitch in message["arrows"]:
             present.add(id)
             entity = self.set_entity(id, ARROW, dvec3(x, y, z), yaw)
@@ -223,6 +225,8 @@ class Entities:
         for entity in self.entities.values():
             steps, was_exploding = entity.steps, entity.was_exploding
             entity.update(delta_time)
+            if entity.is_burning:
+                self.particles.add_flames(entity.position, delta_time)
             self.play_sounds(entity, steps, was_exploding, delta_time)
 
     def play_sounds(

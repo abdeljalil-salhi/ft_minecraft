@@ -1,8 +1,8 @@
 from typing import TYPE_CHECKING
-from math import floor, radians, tan
+from math import cos, floor, radians, tan
 from random import Random
 
-from glm import dot, dvec3, inverse, lookAt, mat3, normalize, ortho, vec3
+from glm import dot, dvec3, inverse, lookAt, mat3, mat4, normalize, ortho, vec3
 from moderngl import (
     BLEND,
     CULL_FACE,
@@ -17,7 +17,6 @@ from moderngl import (
 from numpy import array
 
 from srcs.nether import is_nether
-from objects.texturing import SKYBOX_COLOR, SUN_DIRECTION, UNDERWATER_COLOR
 from settings import (
     CHUNK_SIZE,
     ENTITY_SHADOW_DISTANCE,
@@ -39,18 +38,22 @@ COLOR_UNIT, NORMAL_UNIT, DEPTH_UNIT, SSAO_UNIT = 6, 7, 8, 9
 ENTITY_UNIT = 10
 ENTITY_SHADOW_UNIT = 11
 
+# Minimum number of frames between 2 updates of each map, and minimum movement of the sun
+# to do it, in degrees. A day has 360 degrees: 0.3 is 1 second of a day of 20 minutes
+SHADOW_PERIODS = (4, 60)
+SHADOW_ANGLES = (0.3, 1.5)
+
 # How far behind the player the sun is when drawing the shadows
 SUN_DISTANCE = 300.0
 
 
-# For each face_id: is it turned to the sun? The others are always behind one that is, so
-# the shadow maps don't need them. The last one is for the plants
-FACES_IN_SUN = (
-    *(SUN_DIRECTION.y > 0, SUN_DIRECTION.y < 0),
-    *(SUN_DIRECTION.x > 0, SUN_DIRECTION.x < 0),
-    *(SUN_DIRECTION.z < 0, SUN_DIRECTION.z > 0),
-    True,
-)
+def get_lit_faces(direction: vec3) -> tuple:
+    """
+    For each face_id: is it turned to the sun? The others are always behind one that is, so
+    the shadow maps don't need them. The last one is for the plants.
+    """
+    x, y, z = direction
+    return y > 0, y < 0, x > 0, x < 0, z < 0, z > 0, True
 
 
 class ShadowMap:
@@ -60,15 +63,19 @@ class ShadowMap:
     shadow.
 
     There are 2 maps: a precise one around the player, and a larger one for the rest.
-    The sun doesn't move, so a map is only drawn again when the player moves or when a
-    chunk changes.
+    Drawing them takes time. They are only drawn again when the player moves, when a chunk
+    changes, or when the sun has moved enough to see the difference.
     """
 
-    def __init__(self, game: "Engine", distance: float, unit: int, period: int) -> None:
+    def __init__(
+        self, game: "Engine", distance: float, unit: int, period: int, angle: float
+    ) -> None:
         self.game = game
         self.distance = distance
         self.period = period  # Minimum number of frames between 2 updates
         self.age = period
+        self.min_cosine = cos(radians(angle))  # Of the movement of the sun
+        self.direction: vec3 = None  # To the sun, the last time
 
         self.texture = game.context.depth_texture((SHADOW_MAP_SIZE, SHADOW_MAP_SIZE))
         # Reading the texture directly gives the result of the comparison (0 = shadow)
@@ -83,20 +90,31 @@ class ShadowMap:
         self.center: dvec3 = None
         self.world_version = -1
 
-        size = distance + self.step
-        view = lookAt(SUN_DIRECTION * SUN_DISTANCE, vec3(0), vec3(0, 1, 0))
+        # Radius of the square, plus the radius of a chunk
+        self.reach = distance + self.step + CHUNK_SIZE * 0.87
+
+    def set_direction(self, direction: vec3) -> None:
+        self.direction = vec3(direction)
+        size = self.distance + self.step
+        view = lookAt(direction * SUN_DISTANCE, vec3(0), vec3(0, 1, 0))
         self.matrix = ortho(-size, size, -size, size, 1, 2 * SUN_DISTANCE) * view
         self.right = vec3(view[0][0], view[1][0], view[2][0])
         self.up = vec3(view[0][1], view[1][1], view[2][1])
-        # Radius of the square, plus the radius of a chunk
-        self.reach = size + CHUNK_SIZE * 0.87
 
     def update(self) -> None:
         self.age += 1
         eye = self.game.player.eye
         center = dvec3(*(floor(axis / self.step + 0.5) * self.step for axis in eye))
         version = self.game.scene.world.version
-        if center == self.center and version == self.world_version:
+        direction = self.game.scene.sky.light_direction
+        has_sun_moved = (
+            self.direction is None or dot(direction, self.direction) < self.min_cosine
+        )
+        if (
+            center == self.center
+            and version == self.world_version
+            and not has_sun_moved
+        ):
             return
         if self.age < self.period and self.center is not None:
             return
@@ -104,6 +122,9 @@ class ShadowMap:
         self.age = 0
         self.center = center
         self.world_version = version
+        if has_sun_moved:
+            self.set_direction(direction)
+        faces = get_lit_faces(self.direction)
         self.framebuffer.use()
         self.framebuffer.clear()
         shader = self.game.shader.shadow
@@ -117,7 +138,7 @@ class ShadowMap:
                 and abs(dot(offset, self.up)) < self.reach
             ):
                 shader["offset"].write(offset - CHUNK_SIZE / 2)
-                chunk.mesh.render_with(shader, FACES_IN_SUN)
+                chunk.mesh.render_with(shader, faces)
 
 
 class EntityShadowMap:
@@ -135,12 +156,15 @@ class EntityShadowMap:
         self.texture.use(location=ENTITY_SHADOW_UNIT)
         self.framebuffer = game.context.framebuffer(depth_attachment=self.texture)
 
-        # Always centered on the camera
-        size = ENTITY_SHADOW_DISTANCE
-        view = lookAt(SUN_DIRECTION * 100, vec3(0), vec3(0, 1, 0))
-        self.matrix = ortho(-size, size, -size, size, 1, 200) * view
+        self.matrix = mat4()
 
     def update(self) -> None:
+        # Always centered on the camera
+        size = ENTITY_SHADOW_DISTANCE
+        direction = self.game.scene.sky.light_direction
+        view = lookAt(direction * 100, vec3(0), vec3(0, 1, 0))
+        self.matrix = ortho(-size, size, -size, size, 1, 200) * view
+        self.game.shader.entity_shadow["matrix_light"].write(self.matrix)
         self.framebuffer.use()
         self.framebuffer.clear()
         self.game.scene.entities.render_shadows()
@@ -165,8 +189,10 @@ class Renderer:
         self.options = game.options
 
         self.shadow_maps = [
-            ShadowMap(game, distance, unit, period)
-            for distance, unit, period in zip(SHADOW_DISTANCES, SHADOW_UNITS, (4, 60))
+            ShadowMap(game, *parameters)
+            for parameters in zip(
+                SHADOW_DISTANCES, SHADOW_UNITS, SHADOW_PERIODS, SHADOW_ANGLES
+            )
         ]
 
         self.entity_shadow_map = EntityShadowMap(game)
@@ -213,28 +239,19 @@ class Renderer:
 
     def set_uniforms_on_init(self, size: tuple) -> None:
         chunk = self.shader.chunk
-        chunk["sun_direction"].write(SUN_DIRECTION)
-        for i, shadow_map in enumerate(self.shadow_maps):
-            chunk[f"shadow_map_{i}"] = SHADOW_UNITS[i]
-            chunk[f"shadow_matrix_{i}"].write(shadow_map.matrix)
+        for i, unit in enumerate(SHADOW_UNITS):
+            chunk[f"shadow_map_{i}"] = unit
         chunk["shadow_distances"] = SHADOW_DISTANCES
 
         chunk["entity_shadow_map"] = ENTITY_SHADOW_UNIT
-        chunk["entity_shadow_matrix"].write(self.entity_shadow_map.matrix)
         chunk["entity_shadow_distance"] = ENTITY_SHADOW_DISTANCE
-        self.shader.entity_shadow["matrix_light"].write(self.entity_shadow_map.matrix)
 
         for shader in (self.shader.entity, self.shader.model):
             shader["shadow_map"] = SHADOW_UNITS[0]
-            shader["shadow_matrix"].write(self.shadow_maps[0].matrix)
             shader["shadow_distance"] = SHADOW_DISTANCES[0]
-            shader["sun_direction"].write(SUN_DIRECTION)
             shader["unit_texture"] = ENTITY_UNIT
 
         self.shader.shadow["unit_texture_array"] = 1
-
-        self.shader.sky["horizon_color"].write(SKYBOX_COLOR)
-        self.shader.sky["sun_direction"].write(SUN_DIRECTION)
 
         ssao = self.shader.ssao
         ssao["unit_normal"] = NORMAL_UNIT
@@ -259,14 +276,18 @@ class Renderer:
     def update_uniforms(self) -> None:
         player = self.game.player
         chunk = self.shader.chunk
+        self.game.scene.sky.write_uniforms()
         chunk["shadows_enabled"] = self.options.shadows
+        chunk["entity_shadow_matrix"].write(self.entity_shadow_map.matrix)
         for i, shadow_map in enumerate(self.shadow_maps):
             # The positions are relative to the camera, but the map to its own center
             offset = vec3(player.eye - shadow_map.center)
             chunk[f"shadow_offset_{i}"].write(offset)
+            chunk[f"shadow_matrix_{i}"].write(shadow_map.matrix)
             if i == 0:
-                self.shader.entity["shadow_offset"].write(offset)
-                self.shader.model["shadow_offset"].write(offset)
+                for shader in (self.shader.entity, self.shader.model):
+                    shader["shadow_offset"].write(offset)
+                    shader["shadow_matrix"].write(shadow_map.matrix)
         self.shader.entity["shadows_enabled"] = self.options.shadows
         self.shader.model["shadows_enabled"] = self.options.shadows
 
@@ -286,7 +307,7 @@ class Renderer:
 
         self.world_framebuffer.use()
         self.world_framebuffer.clear(
-            *(UNDERWATER_COLOR if is_underwater else self.shader.get_fog_color()), 1.0
+            *(scene.sky.underwater_color if is_underwater else scene.sky.horizon), 1.0
         )
         self.context.disable(BLEND)
         scene.world.render()

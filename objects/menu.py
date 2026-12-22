@@ -64,6 +64,7 @@ MAX_TEXTS = 200  # Images of texts kept in memory
 PANORAMA = "assets/panorama/{}.jpg"
 PANORAMA_UNIT = 12  # Texture unit (see srcs/renderer.py)
 GL_TEXTURE_CUBE_MAP_SEAMLESS = 0x884F  # Not in moderngl
+PANORAMA_START = 1.1  # In radians: just before the sunset
 PANORAMA_SPEED = 0.03  # In radians per second
 
 
@@ -621,7 +622,7 @@ class Menu:
         self.render_image(0, 0, width, height, self.dirt_image)
 
     def render_panorama(self) -> None:
-        angle = self.game.time * PANORAMA_SPEED
+        angle = PANORAMA_START + self.game.time * PANORAMA_SPEED
         rotation = rotate(angle, vec3(0, 1, 0)) * rotate(-0.12, vec3(1, 0, 0))
         self.game.shader.panorama["rotation"].write(mat3(rotation))
         self.panorama_vao.render(TRIANGLES)

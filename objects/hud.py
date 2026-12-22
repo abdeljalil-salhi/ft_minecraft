@@ -11,6 +11,7 @@ from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_name
 from objects.texturing import FIRST_PLANT, Texture
 from srcs.biomes import Biome, get_column
+from srcs.daytime import get_clock
 
 if TYPE_CHECKING:
     from objects.inventory import Slot
@@ -386,6 +387,7 @@ class HUD:
             f"Chunks: {len(world.visible_chunks)} / {len(world.chunks)}\n"
             f"Position: {x}, {y}, {z}\n"
             f"Biome: {biome}\n"
+            f"Time: {get_clock(self.game.scene.sky.time)}\n"
             f"\n"
             f"[F] Flying: {on_off(self.player.is_flying)}\n"
             f"[P] Shadows: {on_off(self.game.options.shadows)}\n"

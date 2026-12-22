@@ -19,7 +19,7 @@ Server -> client
                                        the same world, all the edits, and what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
-    state    players, monsters, arrows, tnt
+    state    players, monsters, arrows, tnt, time
                                        Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died

@@ -40,6 +40,8 @@ PADDED_SIZE = CHUNK_SIZE + 2  # A chunk with a border of 1 voxel on each side
 WORLD_HEIGHT = 3  # In chunks. The world has no limits on X and Z
 SEA_LEVEL = 40  # The voxels under this height are filled with water
 
+DAY_LENGTH = 1200.0  # Seconds for a day and a night. Use 60 to see everything quickly
+
 
 # STREAMING SETTINGS
 RENDER_DISTANCE = 10  # In chunks: how far chunks are visible around the player

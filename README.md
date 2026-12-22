@@ -41,6 +41,14 @@ others, are in `settings.py`. The time stops during the pause, except in multipl
 The server also shows a live map of the world on http://localhost:8080 (`--map-port` to
 change it, 0 to disable it).
 
+## Day and night
+
+A day lasts 20 minutes (`DAY_LENGTH` in `settings.py`, 60 seconds is nice to see everything).
+The server decides the time, so it's the same for all the players, and saves it with the
+world. The zombies and the creepers come out at night, and the zombies burn in the morning,
+except in the water or under a roof. The villagers are only outside during the day. The time
+doesn't exist in the Nether.
+
 ## Items
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
