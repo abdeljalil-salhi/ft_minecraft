@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from glm import fract, ivec3, sign, vec3
+from glm import floor, fract, ivec3, sign, vec3
 
 from meshes.chunk_mesh_builder import get_chunk_index
 from objects.chunk import Chunk
@@ -47,7 +47,8 @@ class VoxelHandler:
         x1, y1, z1 = eye_position
         x2, y2, z2 = eye_position + self.game.player.forward * MAX_RAY_DISTANCE
 
-        current_voxel_position = ivec3(x1, y1, z1)
+        # floor() and not a plain int conversion, which would round -0.5 up to 0
+        current_voxel_position = ivec3(floor(eye_position))
         self.voxel_id = 0
         self.voxel_normal = ivec3(0)
         step_direction = -1
@@ -129,14 +130,19 @@ class VoxelHandler:
 
     def add_voxel(self) -> None:
         if self.voxel_id:
-            result = self.get_voxel_id(self.voxel_world_position + self.voxel_normal)
+            voxel_id, voxel_index, _, chunk = self.get_voxel_id(
+                self.voxel_world_position + self.voxel_normal
+            )
 
-            if not result[0]:
+            # No chunk means that the position is outside of the world
+            if chunk is None:
+                return
+
+            if not voxel_id:
                 if self.new_voxel_id == 0:
                     return
                 self.game.mixer.put_sound.play()
 
-                _, voxel_index, _, chunk = result
                 chunk.voxels[voxel_index] = self.new_voxel_id
                 chunk.mesh.rebuild()
 
@@ -153,7 +159,16 @@ class VoxelHandler:
             self.rebuild_adjacent_chunks()
 
     def get_voxel_id(self, voxel_world_position: ivec3) -> tuple:
-        cx, cy, cz = chunk_position = voxel_world_position / CHUNK_SIZE
+        """
+        Finds the voxel at the given world position.
+
+        Returns:
+            tuple: (voxel_id, voxel_index, voxel_local_position, chunk),
+                   or (0, None, None, None) if the position is outside of the world.
+        """
+        # // rounds down (-1 // 48 = -1), while / on an ivec3 rounds towards zero
+        # (-1 / 48 = 0) and would point to the wrong chunk
+        cx, cy, cz = chunk_position = voxel_world_position // CHUNK_SIZE
         if 0 <= cx < WORLD_WIDTH and 0 <= cy < WORLD_HEIGHT and 0 <= cz < WORLD_DEPTH:
             chunk_index = cx + WORLD_WIDTH * cz + WORLD_AREA * cy
             chunk = self.chunks[chunk_index]
@@ -163,7 +178,7 @@ class VoxelHandler:
             voxel_index = lx + CHUNK_SIZE * lz + CHUNK_AREA * ly
             voxel_id = chunk.voxels[voxel_index]
             return voxel_id, voxel_index, voxel_local_position, chunk
-        return 0, 0, 0, 0
+        return 0, None, None, None
 
     def set_voxel(self) -> None:
         if self.interaction_mode:
