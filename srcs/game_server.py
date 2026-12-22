@@ -17,6 +17,7 @@ from srcs.protocol import (
     encode,
     read_number,
     read_position,
+    read_slots,
 )
 from srcs.save import Save
 
@@ -33,6 +34,7 @@ SPAWN_DISTANCES = (22.0, 42.0)
 DESPAWN_DISTANCE = 80.0
 
 MAX_LOADED_CHUNKS = 400
+SAVE_PERIOD = 10.0  # In seconds, for the players. The voxels are saved immediately
 
 
 class ServerWorld:
@@ -93,6 +95,31 @@ class ServerPlayer:
         self.pitch = 0.0
         self.health = MAX_HEALTH
         self.last_hurt = 0.0
+        self.slots: list | None = None  # Unknown until the first "inventory"
+        self.selected = 0
+
+    def to_dict(self) -> dict:
+        """What is saved, to continue from the same point the next time."""
+        return {
+            # None after dying: it will start from the beginning of the world
+            "position": list(self.position) if self.has_moved else None,
+            "yaw": self.yaw,
+            "pitch": self.pitch,
+            "health": self.health,
+            "slots": self.slots,
+            "selected": self.selected,
+        }
+
+    def restore(self, data: dict) -> None:
+        """Does the opposite of `to_dict`."""
+        if data.get("position"):
+            self.position = dvec3(*data["position"])
+            self.has_moved = True
+        self.yaw = data.get("yaw", 0.0)
+        self.pitch = data.get("pitch", 0.0)
+        self.health = data.get("health", MAX_HEALTH)
+        self.slots = data.get("slots")
+        self.selected = data.get("selected", 0)
 
 
 class GameServer:
@@ -111,6 +138,7 @@ class GameServer:
         self.monsters: dict[int, Monster] = {}
         self.next_id = 1
         self.next_spawn = 0.0
+        self.next_save = 0.0
         self.is_ready = False  # True when the generation is compiled
         self.stopped = asyncio.Event()
 
@@ -132,6 +160,7 @@ class GameServer:
             for task in tasks:
                 task.cancel()
             listener.close()
+            self.save_players()
             self.world.save.close()
 
     async def prepare(self) -> None:
@@ -164,6 +193,7 @@ class GameServer:
             pass  # Disconnected, or doesn't respect the protocol: same consequence
         finally:
             if player:
+                self.world.save.save_player(player.name, player.to_dict())
                 self.players.pop(player.id, None)
                 if self.is_local and not self.players:
                     self.stopped.set()
@@ -195,7 +225,15 @@ class GameServer:
 
         name = "".join(c for c in str(message.get("name")) if c.isprintable())
         name = name.strip()[:16] or "Player"
+        # The name is used to save the player: it must be unique
+        names = {player.name for player in self.players.values()}
+        base, number = name, 2
+        while name in names:
+            name = f"{base} {number}"
+            number += 1
         player = ServerPlayer(self.next_id, name, writer)
+        saved = self.world.save.load_player(name)
+        player.restore(saved)
         self.next_id += 1
 
         edits = [
@@ -203,7 +241,8 @@ class GameServer:
             for position, chunk in self.world.edits.items()
             for index, voxel_id in chunk.items()
         ]
-        writer.write(encode({"type": "welcome", "id": player.id, "edits": edits}))
+        welcome = {"type": "welcome", "id": player.id, "edits": edits, "player": saved}
+        writer.write(encode(welcome))
         self.players[player.id] = player
         self.log(f"{name} joined ({len(self.players)} players)")
         return player
@@ -222,6 +261,13 @@ class GameServer:
                 self.send_event("swing", player.id, player.position, player)
             case "attack":
                 self.attack(player, message.get("id"))
+            case "inventory":
+                player.slots = read_slots(message.get("slots"))
+                player.selected = int(read_number(message.get("selected")))
+
+    def save_players(self) -> None:
+        for player in self.players.values():
+            self.world.save.save_player(player.name, player.to_dict())
 
     def send(self, player: ServerPlayer, message: bytes) -> None:
         if player.writer.is_closing():
@@ -351,6 +397,9 @@ class GameServer:
             if self.is_ready:
                 self.update_monsters(delta_time, now)
             self.heal_players(now)
+            if now >= self.next_save:  # In case the server is killed
+                self.next_save = now + SAVE_PERIOD
+                self.save_players()
             self.broadcast(self.get_state())
 
     def update_monsters(self, delta_time: float, now: float) -> None:

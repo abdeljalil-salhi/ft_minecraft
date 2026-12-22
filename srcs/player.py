@@ -85,13 +85,21 @@ class Player(Camera):
         self.hurt_time = 0.0  # Remaining time of the red screen
         self.is_waiting_ground = False  # See `respawn`
 
+        # Continue where the player was the last time
+        saved = game.network.saved_player
+        self.has_saved_position = bool(saved.get("position"))
+        if self.has_saved_position:
+            self.position = dvec3(*saved["position"])
+            self.yaw, self.pitch = saved["yaw"], saved["pitch"]
+
     def on_init(self) -> None:
         """
         Should be called once at the start of the game.
         Used to check for collision in Camera level.
         """
         self.world = self.game.scene.world
-        self.move_to_ground()
+        if not self.has_saved_position:
+            self.move_to_ground()
 
     def update(self) -> None:
         """

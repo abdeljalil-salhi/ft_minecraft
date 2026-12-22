@@ -133,6 +133,7 @@ class Engine:
         self.network.send_move(
             self.player.position, self.player.yaw, self.player.pitch
         )
+        self.inventory.send_changes()
         self.network.flush()
 
         self.delta_time = self.clock.tick()

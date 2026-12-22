@@ -8,9 +8,11 @@ Client -> server
     edits    voxels                    Voxels changed: [[x, y, z, voxel id], ...]
     swing                              The player moved its arm (to dig or attack)
     attack   id                        The player hit a monster
+    inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
 Server -> client
-    welcome  id, edits                 The client is accepted: its id, and all the edits
+    welcome  id, edits, player         The client is accepted: its id, all the edits, and
+                                       what it had last time (see `ServerPlayer.to_dict`)
     refused  reason
     edits    voxels                    Voxels changed by someone
     state    players, monsters         Several times per second (see `game_server.py`)
@@ -21,9 +23,13 @@ Server -> client
 from json import dumps, loads
 from math import isfinite
 
+from objects.texturing import Texture
+
 DEFAULT_PORT = 4242
 UPDATES_PER_SECOND = 20
 MAX_COORDINATE = 30_000_000
+MAX_SLOTS = 40
+MAX_STACK = 64  # Voxels in a slot of the inventory
 
 
 def encode(message: dict) -> bytes:
@@ -54,3 +60,20 @@ def read_position(value) -> tuple[float, float, float]:
     if not isinstance(value, list) or len(value) != 3:
         raise ValueError("not a position")
     return tuple(read_number(axis) for axis in value)
+
+
+def read_slots(value) -> list:
+    """Checks the content of an inventory: [[voxel id, count] or None, ...]"""
+    if not isinstance(value, list) or len(value) > MAX_SLOTS:
+        raise ValueError("not an inventory")
+    for slot in value:
+        if slot is None:
+            continue
+        if not isinstance(slot, list) or len(slot) != 2:
+            raise ValueError("not a slot")
+        voxel_id, count = slot
+        if type(voxel_id) is not int or type(count) is not int:
+            raise ValueError("not a slot")
+        if not 1 <= voxel_id <= len(Texture) or not 1 <= count <= MAX_STACK:
+            raise ValueError("impossible slot")
+    return value

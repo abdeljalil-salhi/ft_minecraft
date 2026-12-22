@@ -64,6 +64,8 @@ class Network:
         if welcome["type"] == "refused":
             raise ConnectionFailed(str(welcome.get("reason")))
         self.id: int = welcome["id"]
+        # What we had the last time: position, inventory... Empty for a new player
+        self.saved_player: dict = welcome["player"]
 
         # Voxels changed by the players: {chunk position: {voxel index: voxel id}}
         self.edits: dict[tuple, dict[int, int]] = {}

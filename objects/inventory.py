@@ -1,11 +1,10 @@
 from typing import TYPE_CHECKING
 
 from objects.texturing import Texture
+from srcs.protocol import MAX_STACK
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
-
-MAX_STACK = 64
 
 
 class Slot:
@@ -26,6 +25,27 @@ class Inventory:
         for i, texture in enumerate((Texture.OAK_PLANK, Texture.STONE, Texture.TNT)):
             self.slots[i] = Slot(texture.value, MAX_STACK)
         self.selected_slot = 0
+        self.sent = None  # Last content sent to the server
+        self.restore(game.network.saved_player)
+
+    def restore(self, saved: dict) -> None:
+        """Puts back what the player had the last time."""
+        slots = saved.get("slots")
+        if slots is None:
+            return  # New player
+        for i in range(len(self.slots)):
+            slot = slots[i] if i < len(slots) else None
+            self.slots[i] = Slot(*slot) if slot else None
+        self.select_slot(saved.get("selected", 0))
+
+    def send_changes(self) -> None:
+        """Gives the content to the server, that saves it. Only when it changed."""
+        slots = [[slot.voxel_id, slot.count] if slot else None for slot in self.slots]
+        if (slots, self.selected_slot) != self.sent:
+            self.sent = slots, self.selected_slot
+            self.game.network.send(
+                {"type": "inventory", "slots": slots, "selected": self.selected_slot}
+            )
 
     def select_slot(self, index: int) -> None:
         """Selects a slot in the inventory (after the last one, comes back to the first)."""

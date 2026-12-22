@@ -1,3 +1,4 @@
+from json import dumps, loads
 from os import makedirs, replace
 from sqlite3 import Connection, DatabaseError, Error, OperationalError, connect
 
@@ -6,7 +7,8 @@ from settings import SAVES_DIRECTORY, SEED, WORLD_VERSION
 
 class Save:
     """
-    Keeps the voxels changed by the player on the disk, in a SQLite database.
+    Keeps the voxels changed by the players on the disk, in a SQLite database, and what
+    each player had when leaving.
 
     Only the changes are saved: the rest of the world is always generated the same way
     from the seed. Each seed has its own file (and each version of the generation).
@@ -50,6 +52,9 @@ class Save:
             ) WITHOUT ROWID
             """
         )
+        self.database.execute(
+            "CREATE TABLE IF NOT EXISTS players (name TEXT PRIMARY KEY, data TEXT)"
+        )
 
     def load_edits(self) -> dict[tuple, dict[int, int]]:
         """Returns all the changes: {chunk position: {voxel index: voxel id}}"""
@@ -74,6 +79,29 @@ class Save:
             )
         except Error as error:
             print(f"A change could not be saved: {error}")
+
+    def load_player(self, name: str) -> dict:
+        """Returns what was given to `save_player`, or {} for a new player."""
+        if self.database is None:
+            return {}
+        try:
+            row = self.database.execute(
+                "SELECT data FROM players WHERE name = ?", (name,)
+            ).fetchone()
+            return loads(row[0]) if row else {}
+        except (Error, ValueError) as error:
+            print(f"The player {name} could not be loaded: {error}")
+            return {}
+
+    def save_player(self, name: str, data: dict) -> None:
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "INSERT OR REPLACE INTO players VALUES (?, ?)", (name, dumps(data))
+            )
+        except Error as error:
+            print(f"The player {name} could not be saved: {error}")
 
     def close(self) -> None:
         if self.database is not None:
