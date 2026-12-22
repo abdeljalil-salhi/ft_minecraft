@@ -8,7 +8,7 @@ from meshes.entity_mesh import EntityMesh
 from meshes.model_mesh import BOW
 from objects.items import ITEM_IDS, Item
 from objects.particles import Particles
-from objects.texturing import FIRST_PLANT, Texture, is_water
+from objects.texturing import Texture, is_plant, is_water
 from settings import ENTITY_SHADOW_DISTANCE, MAX_RAY_DISTANCE, PLAYER_WIDTH
 from srcs.physics import get_ground
 
@@ -203,7 +203,7 @@ class Entities:
         name, id = message["name"], message["id"]
         is_own = id == self.game.network.id
         position = None if is_own else dvec3(*message["position"])
-        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow"):
+        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow", "chest_open", "chest_close"):
             self.game.mixer.play(name, position)
 
         if name == "explosion":
@@ -311,7 +311,7 @@ class Entities:
                 matrix = translate(entity.hand, vec3(-2, 0, 0))
                 self.game.scene.hand.mesh.draw(BOW, matrix, entity.light, red)
                 continue
-            is_flat = entity.item in ITEM_IDS or entity.item >= FIRST_PLANT
+            is_flat = entity.item in ITEM_IDS or is_plant(entity.item)
             matrix = translate(entity.hand, vec3(3, 1, 0))
             matrix = scale(matrix, vec3(0.75 if is_flat else 0.4))
             self.game.scene.hand.mesh.draw(entity.item, matrix, entity.light, red)

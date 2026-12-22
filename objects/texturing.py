@@ -87,12 +87,18 @@ class Texture(Enum):
     WHEAT_3 = 63
     PORTAL = 64
     TORCH = 65
+    CHEST = 66
 
 
 # The voxels from this one are not solid: they don't hide the faces behind them, and the
 # player can go through them
 FIRST_NON_SOLID = Texture.WATER.value
 FIRST_PLANT = Texture.TALL_GRASS.value
+
+# The chest is solid, but smaller than a voxel: it doesn't hide the faces behind it. It has
+# an id for each direction and each part of a large chest (see srcs/chests.py)
+CHEST = Texture.CHEST.value
+LAST_CHEST = CHEST + 11
 
 LEAVES = (
     Texture.NORMAL_LEAVES.value,
@@ -132,18 +138,28 @@ STEP_SOUNDS = {
     "sand": (Texture.SAND, Texture.RED_SAND, Texture.SOUL_SAND),
     "wood": (
         *(Texture.WOOD, Texture.DARK_WOOD, Texture.BIRCH_WOOD),
-        *(Texture.OAK_PLANK, Texture.BEEHIVE),
+        *(Texture.OAK_PLANK, Texture.BEEHIVE, Texture.CHEST),
     ),
     "snow": (Texture.SNOW, Texture.SNOWY_GRASS),
 }
 VOXEL_STEP_SOUNDS = {
     voxel.value: sound for sound, voxels in STEP_SOUNDS.items() for voxel in voxels
 }
+VOXEL_STEP_SOUNDS.update({id: "wood" for id in range(CHEST, LAST_CHEST + 1)})
 
 
 def is_solid(voxel_id: int) -> bool:
     """Checks if a voxel blocks the player: not air, water or a plant."""
-    return 0 < voxel_id < FIRST_NON_SOLID
+    return 0 < voxel_id < FIRST_NON_SOLID or is_chest(voxel_id)
+
+
+def is_chest(voxel_id: int) -> bool:
+    return CHEST <= voxel_id <= LAST_CHEST
+
+
+def is_plant(voxel_id: int) -> bool:
+    """Checks if it's a plant, or something as thin: a torch, a portal."""
+    return FIRST_PLANT <= voxel_id < CHEST
 
 
 def is_water(voxel_id: int) -> bool:

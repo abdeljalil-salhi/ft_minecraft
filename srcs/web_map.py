@@ -9,7 +9,7 @@ from zlib import compress, crc32
 from numba import njit
 from numpy import array, ndarray, uint8, zeros
 
-from objects.texturing import Texture
+from objects.texturing import CHEST, LAST_CHEST, Texture
 from objects.voxels import build_voxels
 from settings import CHUNK_AREA, CHUNK_SIZE, WORLD_HEIGHT
 from srcs.biomes import NETHER_X
@@ -31,9 +31,10 @@ def load_colors() -> ndarray:
 
     atlas = image.load("assets/textures.png")
     size = atlas.get_width() // 3
-    colors = zeros((len(Texture) + 1, 3), dtype="float64")
+    colors = zeros((LAST_CHEST + 1, 3), dtype="float64")
     for voxel_id in range(1, len(colors)):
-        top = atlas.subsurface((2 * size, voxel_id * size, size, size))
+        row = min(voxel_id, CHEST)  # All the chests have the same color
+        top = atlas.subsurface((2 * size, row * size, size, size))
         colors[voxel_id] = transform.average_color(top, consider_alpha=True)[:3]
     return colors
 

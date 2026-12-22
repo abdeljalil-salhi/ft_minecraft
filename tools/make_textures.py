@@ -297,6 +297,41 @@ def torch() -> list[Surface]:
     return [bottom, side, end]
 
 
+def chest() -> list[list[Surface]]:
+    """
+    The 12 images of a chest, on 4 lines (see `get_chest_tile`). Without its border on the
+    side where the 2 halves of a large chest touch each other.
+    """
+    dark, seam, metal = (58, 38, 18), (78, 52, 26), ((214, 214, 218), (150, 150, 156))
+    left, right, top, bottom = "left", "right", "top", "bottom"
+    last = PIXELS - 1
+
+    def draw(joined: str = "", is_top: bool = False, latch: range = ()) -> Surface:
+        surface = noisy((160, 112, 52), 7)
+        for i in range(PIXELS):
+            for y in (5, 10):  # Boards
+                surface.set_at((i, y), (140, 96, 44))
+            sides = {left: (0, i), right: (last, i), top: (i, 0), bottom: (i, last)}
+            for side, position in sides.items():
+                if side != joined:
+                    surface.set_at(position, dark)
+            if not is_top:
+                surface.set_at((i, 5), dark)  # Between the lid and the box
+                surface.set_at((i, 6), seam)
+        for x in latch:
+            for y in range(4, 9):
+                surface.set_at((x, y), metal[y > 6])
+        return surface
+
+    small_top = draw(is_top=True)
+    return [
+        [small_top, draw(latch=range(7, 9)), small_top],
+        [draw(), draw(right, latch=range(last, PIXELS)), draw(left, latch=range(1))],
+        [draw(right), draw(left), draw(left, is_top=True)],
+        [draw(side, is_top=True) for side in (right, top, bottom)],
+    ]
+
+
 STEM = {"s": (62, 120, 40), "l": (80, 150, 52)}
 FLOWER = ".pp. pccp pccp .pp. .s.. .sl. ls.. .s.. .s.."
 
@@ -375,6 +410,7 @@ BLOCKS = [
     wheat(13, (222, 184, 70)),  # Ripe
     portal(),
     torch(),
+    *chest(),
 ]
 
 result = Surface((SIZE * 3, SIZE * len(BLOCKS)), SRCALPHA)

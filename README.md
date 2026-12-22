@@ -68,6 +68,10 @@ monsters also appear in the deep caves during the day, but never close to a torc
 - **Buckets**: place a source of water, or take it back
 - **Seeds**: on grass or dirt, they grow into wheat. The saplings become trees
 - **Bread**: gives health
+- **Chest** (8 planks): right click on it to open it. Shift + click moves a stack between the
+  inventory and the chest. 2 chests next to each other, with the same direction, become a
+  large one: 54 slots instead of 27. Digging a chest gives what it contains, but an explosion
+  destroys everything. The houses of the villages have some, with a few items inside
 - **Portal**: stand in it to go to the Nether, and to come back
 
 | Key (AZERTY) | Action |
@@ -76,7 +80,7 @@ monsters also appear in the deep caves during the day, but never close to a torc
 | Space | Jump, swim up |
 | F, then E / A | Fly, up / down |
 | Left click | Attack, dig, place, or use the selected item |
-| Right click | Switch between digging and placing, or light the TNT |
+| Right click | Switch between digging and placing, light the TNT, or open a chest |
 | Wheel, 1 to 0 | Choose a voxel |
 | C | Inventory and crafting |
 | Esc | Pause, settings |

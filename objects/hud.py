@@ -9,7 +9,7 @@ from meshes.hud_item_mesh import HUDItemMesh
 from objects.icons import AIM, CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_name
-from objects.texturing import FIRST_PLANT, Texture
+from objects.texturing import is_plant, Texture
 from srcs.biomes import Biome, get_column
 from srcs.daytime import get_clock
 
@@ -115,7 +115,7 @@ class HUD:
             icon = create_icon(rows, 1, colors)
             icon = transform.scale(icon, (ICON_SIZE, ICON_SIZE))
             result = self.game.textures.create_image(icon)
-        elif voxel_id >= FIRST_PLANT:
+        elif is_plant(voxel_id):
             # The plants are flat: use their texture (the middle column is the side)
             atlas = image.load("assets/textures.png")
             size = atlas.get_width() // 3

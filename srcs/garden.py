@@ -1,7 +1,7 @@
 from random import random, uniform
 from typing import TYPE_CHECKING
 
-from objects.texturing import FIRST_PLANT, Texture, is_solid
+from objects.texturing import Texture, is_plant, is_solid
 
 if TYPE_CHECKING:
     from srcs.game_server import ServerWorld
@@ -66,7 +66,7 @@ class Garden:
                         continue
                     position = (x + dx, y + height - 1 + dy, z + dz)
                     voxel_id = self.world.get_voxel(*position)
-                    if voxel_id == 0 or voxel_id >= FIRST_PLANT:
+                    if voxel_id == 0 or is_plant(voxel_id):
                         tree.append([*position, Texture.NORMAL_LEAVES.value])
         tree += [[x, y + i, z, Texture.WOOD.value] for i in range(height)]
         return tree

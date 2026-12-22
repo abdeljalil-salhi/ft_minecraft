@@ -4,6 +4,7 @@ from moderngl import TRIANGLE_FAN, Program, Texture, VertexArray
 from numpy import array
 
 from objects.texturing import (
+    CHEST,
     CLOUD_SCALE,
     SKYBOX_COLOR,
     SKY_LIGHT,
@@ -292,9 +293,13 @@ class Shader:
         for name in ("horizon.glsl", "light.glsl"):
             with open(f"shaders/{name}", "r") as f:
                 fragment_shader = fragment_shader.replace(f"#include {name}", f.read())
+        with open("shaders/shapes.glsl", "r") as f:
+            vertex_shader = vertex_shader.replace("#include shapes.glsl", f.read())
         # The size of an array has to be written in the shader itself
         fragment_shader = fragment_shader.replace("SSAO_SAMPLES", str(SSAO_SAMPLES))
         vertex_shader = vertex_shader.replace("TORCH_ID", str(TORCH_ID))
+        vertex_shader = vertex_shader.replace("CHEST_ID", str(CHEST))
+        fragment_shader = fragment_shader.replace("CHEST_ID", str(CHEST))
 
         return self.context.program(
             vertex_shader=vertex_shader, fragment_shader=fragment_shader

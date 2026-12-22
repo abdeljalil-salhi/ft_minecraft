@@ -66,6 +66,7 @@ RECIPES = [
     ((Texture.OAK_PLANK.value, 4), {Texture.DARK_WOOD.value: 1}),
     ((Texture.OAK_PLANK.value, 4), {Texture.BIRCH_WOOD.value: 1}),
     ((Item.STICK.value, 4), {Texture.OAK_PLANK.value: 2}),
+    ((Texture.CHEST.value, 1), {Texture.OAK_PLANK.value: 8}),
     ((Texture.TORCH.value, 4), {Item.STICK.value: 1, Item.COAL.value: 1}),
     ((Texture.STONE_BRICKS.value, 4), {Texture.COBBLESTONE.value: 4}),
     ((Texture.BRICKS.value, 4), {Texture.TERRACOTTA.value: 4}),

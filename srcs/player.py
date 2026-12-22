@@ -133,6 +133,8 @@ class Player(Camera):
         hand = self.game.scene.hand
         if event.type == MOUSEBUTTONUP and event.button == 1:
             hand.release_string()
+        elif event.type == MOUSEBUTTONDOWN and event.button == 3 and self.open_chest():
+            pass  # Whatever is in the hand
         elif event.type == MOUSEBUTTONDOWN and event.button in (1, 3) and hand.has_bow():
             if event.button == 1:
                 hand.pull_string()  # The arrow is shot when the button is released
@@ -157,6 +159,12 @@ class Player(Camera):
                 inventory = self.game.inventory
                 step = 1 if event.button == 5 else -1
                 inventory.select_slot(inventory.selected_slot + step)
+
+    def open_chest(self) -> bool:
+        """Opens the chest in front of us. Not when aiming: a right click cancels the shot."""
+        if self.game.scene.hand.draw_time is not None:
+            return False
+        return self.game.scene.world.voxel_handler.open_chest()
 
     def mouse_events(self) -> None:
         """

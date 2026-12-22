@@ -14,7 +14,7 @@ from meshes.model_mesh import (
 )
 from objects.entities import SWING_TIME
 from objects.items import ITEM_IDS, Item
-from objects.texturing import FIRST_PLANT, LIGHTS
+from objects.texturing import LIGHTS, is_plant
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -136,7 +136,7 @@ class Hand:
         self.draw_arm(movement, HAND, SHOULDER)
         if not self.item:
             return
-        if self.item in ITEM_IDS or self.item >= FIRST_PLANT:
+        if self.item in ITEM_IDS or is_plant(self.item):
             # Flat: turned to see its image
             is_item = self.item in ITEM_IDS
             # The plants are at the bottom of their image

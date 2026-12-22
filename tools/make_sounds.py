@@ -193,4 +193,11 @@ make_music("nether", [(-24, -17, -12, -9), (-23, -17, -11, -8), (-26, -19, -14, 
 t = times(1.4)
 wobble = 1 + 0.03 * np.sin(2 * np.pi * 7 * t)
 save("portal", np.sin(2 * np.pi * np.cumsum(180 * 2 ** t * wobble) / RATE) * np.sin(np.pi * t / t[-1]) ** 2, 0.5)
+# A creak, then the lid touches the box
+t = times(0.45)
+creak = np.sin(2 * np.pi * np.cumsum(95 + 60 * t + 12 * np.sin(2 * np.pi * 23 * t)) / RATE)
+creak = np.tanh(4 * creak) * np.sin(np.pi * t / t[-1]) ** 2
+save("chest_open", 0.5 * creak + 0.5 * noise(0.45, 300, 1800) * creak ** 2, 0.35)
+knock = slide(0.25, 170, 90) * fade_out(0.25, 22) + 0.7 * noise(0.25, 150, 1200) * fade_out(0.25, 35)
+save("chest_close", knock, 0.45)
 save("click", slide(0.06, 900, 520) * fade_out(0.06, 70), 0.5)

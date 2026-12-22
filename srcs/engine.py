@@ -205,7 +205,7 @@ class Engine:
         """Returns to the main menu, and shows the error if there is one."""
         if self.is_playing:
             if self.inventory_screen.is_open:
-                self.inventory_screen.toggle()  # Puts back what the cursor holds
+                self.inventory_screen.close()  # Puts back what the cursor holds
             self.network.next_move = 0.0  # Now
             self.send_player()
         if self.scene:
@@ -300,6 +300,16 @@ class Engine:
                     self.scene.world.set_voxels(message["voxels"])
                 case "event":
                     self.scene.entities.play_event(message)
+                case "chest":
+                    self.inventory_screen.receive_chest(message["slots"])
+                case "held":
+                    self.inventory_screen.receive_held(message["stack"])
+                case "items":
+                    self.mixer.play("harvest", volume=0.5)
+                    for id, count in message["stacks"]:
+                        self.inventory.add(id, count)
+                case "message":
+                    self.scene.hud.add_message(message["text"])
                 case "teleport":
                     self.player.teleport(message["position"])
                 case "respawn":

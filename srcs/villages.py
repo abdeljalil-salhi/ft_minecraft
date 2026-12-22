@@ -6,7 +6,7 @@ they only depend on the position and the seed, and can go over several chunks.
 from numba import njit
 from numpy import empty, ndarray
 
-from objects.texturing import Texture
+from objects.texturing import CHEST, Texture
 from settings import CHUNK_AREA, CHUNK_SIZE, SEA_LEVEL
 from srcs.biomes import Biome, get_column
 from srcs.noise import random3
@@ -272,6 +272,15 @@ def add_house(
     place(voxels, wx, wy, wz, x + inside, y, z - door_side * inside, Texture.HAY.value)
     lamp = Texture.GLOWSTONE.value
     place(voxels, wx, wy, wz, x - inside, y, z - door_side * inside, lamp)
+    # A chest against the wall in front of the door, sometimes a large one. These ids are
+    # explained in srcs/chests.py: 9 is a chest looking at +Z, and 6 at -Z
+    chest, back = CHEST + (9 if door_side == 1 else 6), z - door_side * inside
+    if random3(seed, x, 4, z, 62) < 0.3:
+        # The left half, as seen from the door, then the right one
+        place(voxels, wx, wy, wz, x, y, back, chest + 1)
+        place(voxels, wx, wy, wz, x + door_side, y, back, chest + 2)
+    else:
+        place(voxels, wx, wy, wz, x, y, back, chest)
 
 
 @njit(cache=True)

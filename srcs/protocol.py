@@ -11,6 +11,11 @@ Client -> server
     shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
     light    position                  Lights the TNT at this position
     eat                                Some bread: gives health
+    chest_open   position              Asks what is in the chest at this position
+    chest_click  slot, held, is_partial   A click on a slot, with what the cursor holds. If
+                                       the slot is null: puts it anywhere in the chest
+    chest_close
+    dig_chest    position              Takes the chest, with all it contains
     pause    value                     Stops or continues the time, only when playing alone
     inventory  slots, selected         Its content: [[voxel id, count] or null, ...]
 
@@ -23,6 +28,10 @@ Server -> client
                                        Several times per second (see `game_server.py`)
     event    name, id, position        Something that is seen or heard: swing, hurt...
     respawn                            The player died
+    chest    slots                     Content of the open chest, null if it's destroyed
+    held     stack                     Answer to a chest_click: what the cursor holds now
+    items    stacks                    Added to the inventory
+    message  text                      To display
     teleport   position                The player went through a portal
 """
 

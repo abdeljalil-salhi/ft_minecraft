@@ -7,7 +7,7 @@ from numpy import count_nonzero, ndarray, ones
 from meshes.chunk_mesh_builder import build_chunk_mesh
 from meshes.light import LIGHT_MARGIN, LIGHT_SIZE, MAX_LIGHT, changes_light
 from objects.chunk import Chunk
-from objects.texturing import FIRST_PLANT, Texture
+from objects.texturing import Texture, is_plant
 from objects.voxels import build_voxels
 from settings import (
     CHUNK_SIZE,
@@ -273,9 +273,13 @@ class World:
 
     def set_voxel(self, voxel_world_position: tuple, voxel_id: int) -> None:
         """Changes a voxel for everyone: immediately here, then on the server."""
-        voxel = [*voxel_world_position, voxel_id]
-        self.set_voxels([voxel])
-        self.game.network.send({"type": "edits", "voxels": [voxel]})
+        self.set_own_voxels([[*voxel_world_position, voxel_id]])
+
+    def set_own_voxels(self, voxels: list) -> None:
+        """Same as `set_voxel`, for several voxels: [[x, y, z, voxel id], ...]"""
+        voxels = [[int(value) for value in voxel] for voxel in voxels]
+        self.set_voxels(voxels)
+        self.game.network.send({"type": "edits", "voxels": voxels})
 
     def set_voxels(self, voxels: list) -> None:
         """
@@ -372,7 +376,7 @@ class World:
 
         # A plant can't stay without ground
         above = self.get_voxel(x, y + 1, z)
-        if above >= FIRST_PLANT and above != TORCH:
+        if is_plant(above) and above != TORCH:
             self.set_voxel((x, y + 1, z), 0)
 
         # The torches that were held by this voxel fall in the inventory

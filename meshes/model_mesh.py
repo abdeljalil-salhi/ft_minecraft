@@ -13,7 +13,7 @@ from objects.icons import (
     create_icon,
 )
 from objects.items import ITEM_IDS, Item
-from objects.texturing import FIRST_PLANT, LIGHTS
+from objects.texturing import LIGHTS, is_chest, is_plant
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -79,7 +79,7 @@ class ModelMesh:
         if model in ITEM_IDS:
             rows, colors = ITEM_ICONS[Item(model).name]
             return self.build_image(create_icon(rows, 1, colors))
-        if model >= FIRST_PLANT:
+        if is_plant(model):
             return self.build_image(self.get_texture(model, 1))
         return self.build_voxel(model)
 
@@ -123,14 +123,17 @@ class ModelMesh:
 
     def build_voxel(self, voxel_id: int) -> list:
         textures = [self.get_texture(voxel_id, column) for column in range(3)]
+        # A chest has a single front
+        side = self.get_texture(voxel_id + 1, 0) if is_chest(voxel_id) else textures[1]
 
-        def get_color(axis: int, side: int, i: int, j: int) -> tuple:
+        def get_color(axis: int, axis_side: int, i: int, j: int) -> tuple:
             if axis == 1:
-                color = textures[2 if side == 1 else 0].get_at((i, j))
+                color = textures[2 if axis_side == 1 else 0].get_at((i, j))
             else:
                 # Seen from the outside, 2 of the sides are reversed
-                x = PIXELS - 1 - i if (axis == 0) == (side == 1) else i
-                color = textures[1].get_at((x, PIXELS - 1 - j))
+                x = PIXELS - 1 - i if (axis == 0) == (axis_side == 1) else i
+                texture = textures[1] if axis == 2 and axis_side == 1 else side
+                color = texture.get_at((x, PIXELS - 1 - j))
             return color if color.a else (30, 40, 24)  # Holes between the leaves
 
         return self.build_box((PIXELS,) * 3, get_color)

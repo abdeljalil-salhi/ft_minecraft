@@ -14,6 +14,7 @@ uniform mat4 matrix_view;
 uniform mat4 matrix_model;
 
 flat out int voxel_id; // Unique identifier for voxel type (used for hashing color)
+flat out int chest_tile;  // Image of a chest, or -1
 flat out int face_id;  // Face direction index (0–5)
 
 // Shading mode (0 = flat, 1 = directional, 2 = directional + AO)
@@ -95,6 +96,8 @@ void unpack(uint packed_data)
     flip_id = int(packed_data & g_mask);                        // Last 1 bit for flip_id
 }
 
+#include shapes.glsl
+
 // Direction of each face
 const vec3 directions[6] = vec3[6](
     vec3(0, 1, 0), vec3(0, -1, 0), vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 0, -1), vec3(0, 0, 1)
@@ -128,6 +131,12 @@ void main()
     vec3 in_position = vec3(x, y, z);
     if (voxel_id == TORCH_ID)
         in_position = get_torch_position(in_position);
+    chest_tile = -1;
+    if (voxel_id >= CHEST_ID)
+    {
+        in_position = get_chest_position(in_position, light);
+        chest_tile = int((light >> 16u) & 15u);
+    }
     light_levels = vec2((light >> 8u) & 255u, light & 255u) / 240.0;
 
     // Compute UV index:

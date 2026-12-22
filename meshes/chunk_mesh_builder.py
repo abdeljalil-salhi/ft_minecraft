@@ -3,7 +3,7 @@ from glm import vec3
 from numpy import array, empty, int64, ndarray, zeros
 
 from meshes.light import EMISSION, LIGHT_MARGIN, OPACITY, STOPS, compute_light
-from objects.texturing import FIRST_NON_SOLID, FIRST_PLANT, Texture
+from objects.texturing import CHEST, FIRST_NON_SOLID, FIRST_PLANT, LAST_CHEST, Texture
 from settings import CHUNK_SIZE, CHUNK_VOLUME
 
 WATER = Texture.WATER.value
@@ -366,6 +366,63 @@ def add_torch(
 
 
 @njit(cache=True)
+def get_chest_tile(face_id: int, facing: int, part: int, join: int) -> int:
+    """
+    Returns the image to use on a face of a chest. They are after the other textures, 3 on
+    each line: see `chest` in tools/make_textures.py.
+
+    Args:
+        facing (int): The face that is the front
+        part (int): 0 for a small chest, 1 or 2 for the left or right half of a large one
+        join (int): The face that touches the other half, or -1
+    """
+    if face_id == 0:
+        return 2 if part == 0 else (8, 9, 11, 10)[join - 2]
+    if face_id == 1:
+        if part == 0:
+            return 0
+        # Seen from below, +X and -X are reversed
+        return (9, 8, 11, 10)[join - 2]
+    if face_id == facing:
+        return (1, 4, 5)[part]
+    if face_id == facing ^ 1:  # The back, seen from behind: left and right are reversed
+        return (3, 7, 6)[part]
+    return 3
+
+
+@njit(cache=True)
+def add_chest(
+    vertex_data: ndarray, index: int, x: int, y: int, z: int, voxel_id: int, light: int
+) -> int:
+    """
+    Adds a chest. As for the torches, these are the faces of a full voxel, and the shader makes
+    it smaller (see shapes.glsl). After the light, there are: the image (4 bits), the corner
+    of the voxel (3 bits), and if it has to move along X and Z (2 bits).
+    """
+    facing, part = 2 + (voxel_id - CHEST) // 3, (voxel_id - CHEST) % 3
+    join = -1
+    if part:
+        # The right of the chest (see `get_right` in srcs/chests.py), or its left
+        right = (4, 5, 3, 2)[facing - 2]
+        join = right if part == 1 else right ^ 1
+
+    for face_id in range(6):
+        if face_id == join:
+            continue  # Between the 2 halves
+        tile = get_chest_tile(face_id, facing, part, join)
+        for corner in FACE_TRIANGLES[face_id]:
+            cx, cy, cz = FACE_CORNERS[face_id, corner]
+            move_x = int(join != (2 if cx else 3))
+            move_z = int(join != (5 if cz else 4))
+            shape = tile | cx << 4 | cy << 5 | cz << 6 | move_x << 7 | move_z << 8
+            vertex_data[index] = pack_data(
+                x + cx, y + cy, z + cz, voxel_id, face_id, 3, 0, light | shape << 16
+            )
+            index += 1
+    return index
+
+
+@njit(cache=True)
 def group_by_face(vertex_data: ndarray) -> tuple:
     """
     Sorts the squares (6 vertices) by face_id: all the top faces, then all the bottom
@@ -447,6 +504,8 @@ def build_chunk_mesh(surroundings: ndarray) -> tuple:
                         level |= int64(light[1][ly, lz, lx]) << 4
                     if voxel_id == TORCH:
                         index = add_torch(vertex_data, index, x, y, z, voxels, level)
+                    elif CHEST <= voxel_id <= LAST_CHEST:
+                        index = add_chest(vertex_data, index, x, y, z, voxel_id, level)
                     else:
                         index = add_plant(vertex_data, index, x, y, z, voxel_id, level)
                     continue

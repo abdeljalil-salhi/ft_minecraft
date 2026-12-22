@@ -18,6 +18,53 @@ class Slot:
         self.count = count
 
 
+def add_to_slots(slots: list[Slot | None], voxel_id: int, count: int) -> int:
+    """
+    Adds voxels to the stacks of the same kind, then in the empty slots.
+
+    Returns:
+        int: How many didn't fit
+    """
+    for slot in slots:
+        if slot and slot.voxel_id == voxel_id:
+            added = min(count, MAX_STACK - slot.count)
+            slot.count += added
+            count -= added
+    for i, slot in enumerate(slots):
+        if count == 0:
+            break
+        if slot is None:
+            slots[i] = Slot(voxel_id, min(count, MAX_STACK))
+            count -= slots[i].count
+    return count
+
+
+def click_stack(slot: Slot | None, held: Slot | None, is_partial: bool) -> tuple:
+    """
+    Applies a click on a slot, while the cursor holds something or not. A right click is
+    partial: it takes half of the stack, or puts a single voxel.
+
+    Returns:
+        tuple: The new content of the slot, and what the cursor holds now
+    """
+    if held is None:
+        if slot and is_partial and slot.count > 1:
+            held = Slot(slot.voxel_id, slot.count // 2)
+            slot.count -= held.count
+            return slot, held
+        return None, slot
+    if slot is None and is_partial:
+        slot = Slot(held.voxel_id, 1)
+        held.count -= 1
+    elif slot and slot.voxel_id == held.voxel_id:
+        moved = min(1 if is_partial else held.count, MAX_STACK - slot.count)
+        slot.count += moved
+        held.count -= moved
+    else:
+        return held, slot  # Exchange
+    return slot, held if held.count else None
+
+
 class Inventory:
     def __init__(self, game: "Engine") -> None:
         self.game = game
@@ -70,18 +117,7 @@ class Inventory:
         Returns:
             bool: False if the inventory is full (the rest is lost).
         """
-        for i, slot in enumerate(self.slots):
-            if slot and slot.voxel_id == voxel_id:
-                added = min(count, MAX_STACK - slot.count)
-                slot.count += added
-                count -= added
-        for i, slot in enumerate(self.slots):
-            if count == 0:
-                break
-            if slot is None:
-                self.slots[i] = Slot(voxel_id, min(count, MAX_STACK))
-                count -= self.slots[i].count
-        return count == 0
+        return add_to_slots(self.slots, voxel_id, count) == 0
 
     def count(self, voxel_id: int) -> int:
         return sum(s.count for s in self.slots if s and s.voxel_id == voxel_id)

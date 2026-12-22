@@ -60,6 +60,15 @@ class Save:
         self.database.execute(
             "CREATE TABLE IF NOT EXISTS info (name TEXT PRIMARY KEY, value REAL)"
         )
+        self.database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chests (
+                x INTEGER, y INTEGER, z INTEGER,  -- Position of the voxel
+                slots TEXT,
+                PRIMARY KEY (x, y, z)
+            ) WITHOUT ROWID
+            """
+        )
 
     def load_number(self, name: str, default: float) -> float:
         """Returns what was given to `save_number`, about the world itself."""
@@ -107,6 +116,38 @@ class Save:
             )
         except Error as error:
             print(f"A change could not be saved: {error}")
+
+    def load_chests(self) -> dict[tuple, list]:
+        """Returns the content of the chests: {position: [[voxel id, count] or None, ...]}"""
+        chests = {}
+        if self.database is None:
+            return chests
+        try:
+            for x, y, z, slots in self.database.execute("SELECT * FROM chests"):
+                chests[x, y, z] = loads(slots)
+        except (Error, ValueError) as error:
+            print(f"The chests could not be read entirely: {error}")
+        return chests
+
+    def save_chest(self, position: tuple, slots: str) -> None:
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "INSERT OR REPLACE INTO chests VALUES (?, ?, ?, ?)", (*position, slots)
+            )
+        except Error as error:
+            print(f"A chest could not be saved: {error}")
+
+    def delete_chest(self, position: tuple) -> None:
+        if self.database is None:
+            return
+        try:
+            self.database.execute(
+                "DELETE FROM chests WHERE x = ? AND y = ? AND z = ?", position
+            )
+        except Error as error:
+            print(f"A chest could not be deleted: {error}")
 
     def load_player(self, name: str) -> dict:
         """Returns what was given to `save_player`, or {} for a new player."""

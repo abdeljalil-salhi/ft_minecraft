@@ -34,6 +34,7 @@ in vec2 light_levels;             // Of the sky, and of the voxels that shine
 
 // Interpolated values from the geometry shader
 flat in int voxel_id;  // Unique identifier for voxel type (used for hashing color)
+flat in int chest_tile;  // Image of a chest, or -1
 flat in int face_id;   // Face direction index (0–5)
 
 // Shading mode (0 = flat, 1 = directional, 2 = directional + AO)
@@ -101,13 +102,20 @@ void main()
 {
     vec2 face_uv = uv;
     face_uv.x = uv.x / 3.0 - min(face_id, 2) / 3.0;
+    int layer = voxel_id;
+    if (chest_tile >= 0)
+    {
+        // 3 images on each line, from right to left
+        face_uv.x = (uv.x + 2.0 - chest_tile % 3) / 3.0;
+        layer = CHEST_ID + chest_tile / 3;
+    }
 
     vec3 texture_color = vec3(0.0);
 
     if (textures_enabled)
     {
         // Sample from the texture array using the voxel_id and face_uv
-        vec4 texel = texture(unit_texture_array, vec3(face_uv, voxel_id));
+        vec4 texel = texture(unit_texture_array, vec3(face_uv, layer));
 
         // The empty parts of the plants
         if (texel.a < 0.5)

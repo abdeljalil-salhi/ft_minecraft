@@ -71,7 +71,7 @@ class ChunkMesh(BaseMesh):
         """Same as `render_faces` with another shader than its own (for the shadows)."""
         if self.other_vao is None:
             self.other_vao = self.context.vertex_array(
-                shader, [(self.vbo, "1u4 4x1", "packed_data")]  # Without the light
+                shader, [(self.vbo, self.vbo_format, *self.attrs)]
             )
         self.render_faces(visible, self.other_vao)
 

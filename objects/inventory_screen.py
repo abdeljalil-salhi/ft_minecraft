@@ -1,9 +1,11 @@
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from glm import vec4
+from pygame import KMOD_SHIFT, key
 
 from objects.hud import SLOT_SIZE, SLOT_SPACING
-from objects.inventory import HOTBAR_SIZE, MAX_STACK, Slot
+from objects.inventory import HOTBAR_SIZE, Slot, add_to_slots, click_stack
 from objects.items import RECIPES, get_name
 
 if TYPE_CHECKING:
@@ -14,12 +16,16 @@ PADDING = 24
 RECIPE_COLUMNS = 2
 RECIPE_WIDTH = 270
 RECIPE_HEIGHT = 54
+CHEST_COLUMNS = 9  # As wide as the recipes
 
 
 class InventoryScreen:
     """
-    The window with all the slots, and the crafting. While it's open, the mouse moves a
-    cursor instead of the camera, but the game continues.
+    The window with all the slots, and the crafting or the content of a chest. While it's open,
+    the mouse moves a cursor instead of the camera, but the game continues.
+
+    The inventory changes immediately, but the chests belong to the server (see
+    srcs/chests.py): after a click on a chest, wait for its answer.
     """
 
     def __init__(self, game: "Engine") -> None:
@@ -29,18 +35,78 @@ class InventoryScreen:
         self.is_open = False
         self.held: Slot | None = None  # What the cursor is moving
 
+        self.chest: list[Slot | None] | None = None  # Content of the open chest
+        self.is_asking = False  # A chest was clicked, it will open
+        self.is_waiting = False  # For the answer after a click in the chest
+        self.is_storing = False  # This answer goes directly in the inventory
+
         self.rows = len(self.inventory.slots) // HOTBAR_SIZE
         recipe_rows = -(-len(RECIPES) // RECIPE_COLUMNS)
         self.width = HOTBAR_SIZE * STEP + RECIPE_COLUMNS * RECIPE_WIDTH + 3 * PADDING
         self.height = recipe_rows * RECIPE_HEIGHT + 2 * PADDING + 40
         self.x = (self.hud.width - self.width) // 2
-        self.y = (self.hud.height - self.height) // 2 + 30
+        middle = (self.hud.height - self.height) // 2
+        self.y = max(min(middle + 30, 2 * middle), 0)
 
     def toggle(self) -> None:
-        self.is_open = not self.is_open
+        if self.is_open:
+            self.close()
+        else:
+            self.is_open = True
+            self.game.cursor.center()
+
+    def close(self) -> None:
+        self.is_open = False
         self.game.cursor.center()
-        if not self.is_open and self.held:
-            self.inventory.add(self.held.voxel_id, self.held.count)
+        if self.is_waiting:
+            # The answer will arrive with the window closed: see `receive_held`
+            self.held = None
+        self.store_held()
+        if self.chest is not None:
+            if self.held:  # No space: put it back in the chest
+                self.send_click(None)
+            self.game.network.send({"type": "chest_close"})
+        self.held = self.chest = None
+
+    def store_held(self) -> None:
+        """Puts what the cursor holds in the inventory. It keeps what doesn't fit."""
+        if self.held:
+            held = self.held
+            held.count = add_to_slots(self.inventory.slots, held.voxel_id, held.count)
+            self.held = held if held.count else None
+
+    # ---------------------------------------------------------------- Chests
+
+    def ask_chest(self, position: list) -> None:
+        self.is_asking = True
+        self.game.network.send({"type": "chest_open", "position": position})
+
+    def receive_chest(self, slots: list | None) -> None:
+        """The content of the chest: when it opens, then each time someone changes it."""
+        if slots is None:
+            if self.is_open and self.chest is not None:
+                self.close()  # It was destroyed
+        elif self.is_asking or self.chest is not None:
+            self.is_asking = False
+            self.chest = [Slot(*slot) if slot else None for slot in slots]
+            if not self.is_open:
+                self.toggle()
+
+    def send_click(self, index: int | None, is_partial: bool = False) -> None:
+        held = [self.held.voxel_id, self.held.count] if self.held else None
+        self.game.network.send(
+            {"type": "chest_click", "slot": index, "held": held, "is_partial": is_partial}
+        )
+        self.is_waiting = True
+
+    def receive_held(self, stack: list | None) -> None:
+        """The answer of the server: what the cursor holds after the click."""
+        self.is_waiting = False
+        self.held = Slot(*stack) if stack else None
+        if self.is_storing or not self.is_open:
+            self.is_storing = False
+            self.store_held()
+        if not self.is_open:
             self.held = None
 
     # ---------------------------------------------------------------- Positions
@@ -57,6 +123,19 @@ class InventoryScreen:
         row, column = divmod(index, RECIPE_COLUMNS)
         x = self.x + 2 * PADDING + HOTBAR_SIZE * STEP + column * RECIPE_WIDTH
         return x, self.y + self.height - PADDING - 40 - (row + 1) * RECIPE_HEIGHT
+
+    def get_chest_position(self, index: int) -> tuple[int, int]:
+        """The first slots are at the top."""
+        row, column = divmod(index, CHEST_COLUMNS)
+        x = self.x + 2 * PADDING + HOTBAR_SIZE * STEP + column * STEP
+        return x, self.y + self.height - PADDING - 40 - (row + 1) * STEP
+
+    def find_chest_slot(self, x: int, y: int) -> int | None:
+        for i in range(len(self.chest or ())):
+            left, bottom = self.get_chest_position(i)
+            if left <= x < left + SLOT_SIZE and bottom <= y < bottom + SLOT_SIZE:
+                return i
+        return None
 
     def find_slot(self, x: int, y: int) -> int | None:
         for i in range(len(self.inventory.slots)):
@@ -78,38 +157,34 @@ class InventoryScreen:
     # ---------------------------------------------------------------- Clicks
 
     def click(self, button: int) -> None:
-        """Left click: everything. Right click: half of a stack, or a single voxel."""
+        """
+        Left click: everything. Right click: half of a stack, or a single voxel. With Shift:
+        moves the stack between the inventory and the chest.
+        """
+        if self.is_waiting or button not in (1, 3):
+            return
         position = self.game.cursor.get_position()
+        is_quick = bool(key.get_mods() & KMOD_SHIFT) and self.held is None
         slot = self.find_slot(*position)
-        if slot is not None and button in (1, 3):
-            self.click_slot(slot, button == 3)
+        if slot is not None:
+            slots = self.inventory.slots
+            if is_quick and self.chest is not None and slots[slot]:
+                self.held, slots[slot] = slots[slot], None
+                self.is_storing = True  # What doesn't fit comes back
+                self.send_click(None)
+            else:
+                slots[slot], self.held = click_stack(slots[slot], self.held, button == 3)
+            return
+        if self.chest is not None:
+            slot = self.find_chest_slot(*position)
+            if slot is not None:
+                self.is_storing = is_quick
+                self.send_click(slot, button == 3 and not is_quick)
             return
         recipe = self.find_recipe(*position)
         if recipe is not None and button == 1:
             if self.inventory.craft(RECIPES[recipe]):
                 self.game.mixer.play("put", volume=0.5)
-
-    def click_slot(self, index: int, is_partial: bool) -> None:
-        slots = self.inventory.slots
-        slot, held = slots[index], self.held
-
-        if held is None:
-            if slot and is_partial and slot.count > 1:
-                self.held = Slot(slot.voxel_id, slot.count // 2)
-                slot.count -= self.held.count
-            else:
-                self.held, slots[index] = slot, None
-        elif slot is None and is_partial:
-            slots[index] = Slot(held.voxel_id, 1)
-            held.count -= 1
-        elif slot and slot.voxel_id == held.voxel_id:
-            moved = min(1 if is_partial else held.count, MAX_STACK - slot.count)
-            slot.count += moved
-            held.count -= moved
-        else:
-            self.held, slots[index] = slot, held  # Exchange
-        if self.held and self.held.count == 0:
-            self.held = None
 
     # ---------------------------------------------------------------- Rendering
 
@@ -121,28 +196,30 @@ class InventoryScreen:
         hud.render_panel(self.x, self.y, self.width, self.height)  # Darker
 
         title_y = self.y + self.height - PADDING - 22
-        titles = (("Inventory", 0), ("Crafting", HOTBAR_SIZE * STEP + PADDING))
+        right_title = "Crafting"
+        if self.chest is not None:
+            right_title = "Large chest" if len(self.chest) > 27 else "Chest"
+        titles = (("Inventory", 0), (right_title, HOTBAR_SIZE * STEP + PADDING))
         for title, offset in titles:
             img = self.game.textures.get_text(title, 34)
             hud.render_image(self.x + PADDING + offset, title_y, img)
 
         cursor = self.game.cursor.get_position()
-        hovered = None  # Name displayed next to the cursor
-        for i, slot in enumerate(self.inventory.slots):
-            hud.render_slot(*self.get_slot_position(i), slot)
-        index = self.find_slot(*cursor)
-        if index is not None:
-            x, y = self.get_slot_position(index)
-            light = vec4(1, 1, 1, 0.2)
-            self.game.shader.render_2d_quad(x, y, SLOT_SIZE, SLOT_SIZE, light)
-            slot = self.inventory.slots[index]
-            hovered = slot.voxel_id if slot else None
-
-        selected = self.find_recipe(*cursor)
-        for i, recipe in enumerate(RECIPES):
-            self.render_recipe(i, recipe, i == selected)
-        if selected is not None:
-            hovered = RECIPES[selected][0][0]
+        # Name displayed next to the cursor
+        hovered = self.render_slots(
+            self.inventory.slots, self.get_slot_position, self.find_slot(*cursor)
+        )
+        if self.chest is not None:
+            in_chest = self.render_slots(
+                self.chest, self.get_chest_position, self.find_chest_slot(*cursor)
+            )
+            hovered = hovered or in_chest
+        else:
+            selected = self.find_recipe(*cursor)
+            for i, recipe in enumerate(RECIPES):
+                self.render_recipe(i, recipe, i == selected)
+            if selected is not None:
+                hovered = RECIPES[selected][0][0]
 
         x, y = cursor
         if self.held:
@@ -150,6 +227,19 @@ class InventoryScreen:
         elif hovered:
             hud.render_text(x, y + 14, get_name(hovered), 26)
         self.game.cursor.render()
+
+    def render_slots(
+        self, slots: list, get_position: Callable, selected: int | None
+    ) -> int | None:
+        """Renders slots. Returns the id of what is in the selected one."""
+        for i, slot in enumerate(slots):
+            self.hud.render_slot(*get_position(i), slot)
+        if selected is None:
+            return None
+        light = vec4(1, 1, 1, 0.2)
+        x, y = get_position(selected)
+        self.game.shader.render_2d_quad(x, y, SLOT_SIZE, SLOT_SIZE, light)
+        return slots[selected].voxel_id if slots[selected] else None
 
     def render_recipe(self, index: int, recipe: tuple, is_hovered: bool) -> None:
         """Renders the ingredients, then the result."""

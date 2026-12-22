@@ -9,7 +9,15 @@ from traceback import print_exc
 from glm import dvec3, length, normalize
 from numpy import ndarray
 
-from objects.texturing import FIRST_PLANT, LEAVES, Texture, is_solid, is_water
+from objects.texturing import (
+    LAST_CHEST,
+    LEAVES,
+    Texture,
+    is_chest,
+    is_plant,
+    is_solid,
+    is_water,
+)
 from settings import (
     CHUNK_SIZE,
     DAY_LENGTH,
@@ -20,6 +28,7 @@ from settings import (
 )
 from srcs.arrows import Arrow
 from srcs.biomes import get_column
+from srcs.chests import Chests
 from srcs.daytime import START_TIME, get_sun_direction, is_night
 from srcs.garden import Garden
 from srcs.monsters import Kind, Monster
@@ -120,6 +129,11 @@ class ServerWorld:
         if position in self.chunks:
             self.chunks[position][index] = voxel_id
 
+    def is_edited(self, x: int, y: int, z: int) -> bool:
+        """Checks if a voxel was changed since the generation of the world."""
+        position, index = self.locate(x, y, z)
+        return index in self.edits.get(position, {})
+
     @staticmethod
     def locate(x: int, y: int, z: int) -> tuple[tuple, int]:
         """Returns the position of the chunk, and the index of the voxel in it."""
@@ -140,6 +154,7 @@ class ServerPlayer:
         self.health = MAX_HEALTH
         self.last_hurt = 0.0
         self.portal_time = 0.0  # Seconds spent in a portal
+        self.chest: tuple | None = None  # Position of the one that is open
         self.next_shot = 0.0  # Time when the bow can be used again
         self.slots: list | None = None  # Unknown until the first "inventory"
         self.selected = 0
@@ -195,6 +210,7 @@ class GameServer:
         self.tnt: dict[int, Tnt] = {}  # Only what is lit
         self.water = WaterFlow(self.world)
         self.garden = Garden(self.world)
+        self.chests = Chests(self)
         for (cx, cy, cz), chunk in self.world.edits.items():
             for index, voxel_id in chunk.items():
                 y, rest = divmod(index, CHUNK_SIZE * CHUNK_SIZE)
@@ -349,6 +365,18 @@ class GameServer:
                 position = dvec3(*read_position(message.get("position")))
                 if self.is_ready and length(position - player.position) <= REACH:
                     self.light_tnt(*(floor(axis) for axis in position))
+            case "chest_open" | "dig_chest" as action:
+                position = dvec3(*read_position(message.get("position")))
+                if self.is_ready and length(position - player.position) <= REACH:
+                    position = tuple(floor(axis) for axis in position)
+                    if action == "dig_chest":
+                        self.chests.dig(player, position)
+                    else:
+                        self.chests.open(player, position)
+            case "chest_click":
+                self.chests.click(player, message)
+            case "chest_close":
+                self.chests.close(player)
             case "eat":
                 player.health = min(player.health + BREAD_HEALTH, MAX_HEALTH)
             case "pause":
@@ -396,11 +424,12 @@ class GameServer:
             raise ValueError("invalid edits")
 
         accepted, refused = [], []
+        halves, has_chest = [], False
         for voxel in voxels:
             if not isinstance(voxel, list) or len(voxel) != 4:
                 raise ValueError("invalid voxel")
             x, y, z, voxel_id = (int(read_number(value)) for value in voxel)
-            if voxel_id not in range(len(Texture) + 1):
+            if voxel_id not in range(LAST_CHEST + 1):
                 raise ValueError("unknown voxel")
             if not 0 <= y < WORLD_HEIGHT * CHUNK_SIZE:
                 continue
@@ -409,6 +438,14 @@ class GameServer:
                 if self.is_ready:
                     refused.append([x, y, z, self.world.get_voxel(x, y, z)])
                 continue
+            if self.is_ready:
+                old_id = self.world.get_voxel(x, y, z)
+                if player and is_chest(old_id) and not is_chest(voxel_id):
+                    refused.append([x, y, z, old_id])  # Only with "dig_chest"
+                    continue
+                if is_chest(old_id) or is_chest(voxel_id):
+                    has_chest = True
+                    halves += self.chests.before_edit((x, y, z), voxel_id)
             self.world.set_voxel(x, y, z, voxel_id)
             if self.web_map:
                 self.web_map.forget(self.world.locate(x, y, z)[0])
@@ -419,6 +456,11 @@ class GameServer:
             self.broadcast({"type": "edits", "voxels": accepted})
         if refused:
             self.send(player, encode({"type": "edits", "voxels": refused}))
+        if has_chest:
+            # The other half of a large chest can also be in the voxels removed above
+            halves = [h for h in halves if is_chest(self.world.get_voxel(*h[:3]))]
+            self.edit_voxels(halves)
+            self.chests.update_viewers()
 
     # ---------------------------------------------------------------- Fights
 
@@ -466,6 +508,7 @@ class GameServer:
         # It respawns far from here: the monsters must forget it immediately
         player.position = dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
         player.has_moved = False
+        player.chest = None
 
     # ---------------------------------------------------------------- Explosions
 
@@ -695,7 +738,7 @@ class GameServer:
         while y > 0 and self.world.get_voxel(x, y, z) == 0:
             y -= 1
         ground = self.world.get_voxel(x, y, z)
-        if ground >= FIRST_PLANT:
+        if is_plant(ground):
             y -= 1
             ground = self.world.get_voxel(x, y, z)
         if not is_solid(ground) or ground in LEAVES:
@@ -738,7 +781,7 @@ class GameServer:
             return False
         return all(
             self.world.get_voxel(x, height, z) == 0
-            or self.world.get_voxel(x, height, z) >= FIRST_PLANT
+            or is_plant(self.world.get_voxel(x, height, z))
             for height in range(max(y + 1, 0), WORLD_HEIGHT * CHUNK_SIZE)
         )
 
