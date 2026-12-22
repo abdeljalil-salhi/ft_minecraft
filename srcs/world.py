@@ -2,7 +2,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING
 from glm import dvec3
 from math import floor
-from numpy import ndarray, ones
+from numpy import count_nonzero, ndarray, ones
 
 from meshes.chunk_mesh_builder import build_chunk_mesh
 from objects.chunk import Chunk, build_voxels
@@ -181,7 +181,8 @@ class World:
             chunk.voxels = job.result()
             for index, voxel_id in self.edits.get(position, {}).items():
                 chunk.voxels[index] = voxel_id
-            chunk.is_empty = not chunk.voxels.any()
+            chunk.cubes = int(count_nonzero(chunk.voxels))
+            chunk.is_empty = chunk.cubes == 0
 
             if self.distance(position) <= RENDER_DISTANCE**2:
                 self.positions_to_mesh.append(position)
@@ -253,6 +254,7 @@ class World:
         index = lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly
 
         chunk = self.chunks[position]
+        chunk.cubes += int(voxel_id != 0) - int(chunk.voxels[index] != 0)
         chunk.voxels[index] = voxel_id
         chunk.is_empty = False
         self.edits.setdefault(position, {})[index] = voxel_id
@@ -321,6 +323,17 @@ class World:
         for chunk in reversed(self.visible_chunks):
             if chunk.water_mesh.vao:
                 chunk.render(chunk.water_mesh)
+
+    def count_triangles(self) -> int:
+        """Number of triangles drawn on the screen (without the shadow maps)."""
+        return sum(
+            chunk.mesh.triangles + chunk.water_mesh.triangles
+            for chunk in self.visible_chunks
+        )
+
+    def count_cubes(self) -> int:
+        """Number of voxels in the loaded chunks, without the air."""
+        return sum(chunk.cubes for chunk in self.chunks.values())
 
     def stop(self) -> None:
         """Stops the workers and closes the save, when the game is closed."""

@@ -24,10 +24,12 @@ class ChunkMesh(BaseMesh):
         self.attrs = ("packed_data",)
         self.vbo = None
         self.other_vao = None  # See `render_with`
+        self.triangles = 0
 
     def upload(self, vertex_data: ndarray) -> None:
         """Replaces the mesh by the given vertices."""
         self.release()
+        self.triangles = len(vertex_data) // 3
         if len(vertex_data) == 0:
             return  # Nothing visible, and OpenGL doesn't accept empty buffers
         self.vbo = self.context.buffer(vertex_data)

@@ -1,8 +1,9 @@
+from math import floor
 from typing import TYPE_CHECKING
 from glm import vec4
 
 from meshes.hud_item_mesh import HUDItemMesh
-from settings import GO_THROUGH
+from srcs.biomes import Biome, get_column
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
@@ -14,34 +15,36 @@ class HUD:
         self.game = game
         self.player = player
         self.hud_item_mesh = HUDItemMesh(game)
+        self.show_stats = True
+        self.next_stats_update = 0.0  # In seconds
 
     def debug(self) -> str:
-        """Returns a debug string with player position and chunk information."""
-        fps = self.game.clock.get_fps()
-        player_pos = self.player.position
-        textures_enabled = "on" if self.game.textures_enabled else "off"
-        shading_mode = self.game.shading_mode
-        flying = "on" if self.player.is_flying else "off"
+        """Returns a string with the statistics and the current settings."""
+        world = self.game.scene.world
         renderer = self.game.scene.renderer
-        shadows = "on" if renderer.shadows_enabled else "off"
-        ssao = "on" if renderer.ssao_enabled else "off"
-        go_through = "on" if GO_THROUGH else "off"
+        x, y, z = (floor(axis) for axis in self.player.position)
+        biome = Biome(get_column(x, z)[1]).name.capitalize()
+
+        def on_off(value: bool) -> str:
+            return "on" if value else "off"
+
         return (
-            f"FPS: {fps:.0f}\n"
-            f"pos: {int(player_pos.x)}, {int(player_pos.y)}, {int(player_pos.z)}\n"
-            f"flying: {flying}\n"
-            f"textures: {textures_enabled}\n"
-            f"shading: {shading_mode}\n"
-            f"shadows: {shadows}\n"
-            f"ssao: {ssao}\n"
-            f"go_through: {go_through}"
+            f"FPS: {self.game.clock.get_fps():.0f}\n"
+            f"triangles: {world.count_triangles():,}\n"
+            f"cubes: {world.count_cubes():,}\n"
+            f"chunks: {len(world.visible_chunks)} / {len(world.chunks)}\n"
+            f"position: {x}, {y}, {z}\n"
+            f"biome: {biome}\n"
+            f"\n"
+            f"[F] flying: {on_off(self.player.is_flying)}\n"
+            f"[P] shadows: {on_off(renderer.shadows_enabled)}\n"
+            f"[O] ssao: {on_off(renderer.ssao_enabled)}\n"
+            f"[T] textures: {on_off(self.game.textures_enabled)}\n"
+            f"[H] shading: {self.game.shading_mode}\n"
+            f"[F3] hide"
         )
 
     def render(self):
-        # Render the info logging
-        info_text = self.debug()
-        self.game.textures.update_text(info_text)
-
         # Render inventory slots
         inventory = self.game.inventory
         slot_size = 50  # Size of each inventory slot in pixels
@@ -65,8 +68,17 @@ class HUD:
                     y + 5,
                     slot_size - 10,
                     slot_size - 10,
-                    item,
+                    item.voxel_id,
                     self.hud_item_mesh,
+                )
+                # Number of voxels in the stack
+                number = self.game.textures.get_number(item.count)
+                self.game.shader.render_2d_quad(
+                    x + slot_size - number.width - 2,
+                    y,
+                    number.width,
+                    number.height,
+                    texture=number,
                 )
             # Render selection indicator if this is the selected slot
             if i == inventory.selected_slot:
@@ -130,12 +142,21 @@ class HUD:
             crosshair_color,
         )
 
-        # Render the text (FPS, etc.) in the top-right corner
-        text_width, text_height = self.game.textures.text_surface.get_size()
+        if self.show_stats:
+            self.render_stats(window_width, window_height)
+
+    def render_stats(self, window_width: int, window_height: int) -> None:
+        """Renders the text (FPS, etc.) in the top-right corner."""
+        # A few times per second is enough, and the numbers are easier to read
+        if self.game.time >= self.next_stats_update:
+            self.next_stats_update = self.game.time + 0.25
+            self.game.textures.update_text(self.debug())
+
+        text = self.game.textures.text_texture
         self.game.shader.render_2d_quad(
-            window_width - text_width - 10,
-            window_height - text_height - 10,
-            text_width,
-            text_height,
-            use_text=True,
+            window_width - text.width - 10,
+            window_height - text.height - 10,
+            text.width,
+            text.height,
+            texture=text,
         )

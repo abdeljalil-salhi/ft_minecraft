@@ -119,11 +119,16 @@ class VoxelHandler:
 
             self.game.mixer.put_sound.play()
             self.world.set_voxel(tuple(position), self.new_voxel_id)
+            self.inventory.use_selected_item()
+            self.new_voxel_id = self.inventory.get_selected_item()
 
     def remove_voxel(self) -> None:
         if self.voxel_id:
             self.game.mixer.harvest_sound.play()
             self.world.remove_voxel(tuple(self.voxel_world_position))
+            self.inventory.add(int(self.voxel_id))
+            # Already dug: don't pick it up twice with 2 clicks in the same frame
+            self.voxel_id = 0
 
     def get_voxel_id(self, voxel_world_position: ivec3) -> tuple:
         """

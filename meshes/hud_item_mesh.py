@@ -20,6 +20,14 @@ class HUDItemMesh(BaseMesh):
         self.attrs = ("packed_data",)
         self.voxel_id = 0
         self.vao = None
+        self.vaos = {}  # One for each voxel already displayed
+
+    def set_voxel(self, voxel_id: int) -> None:
+        """Chooses the voxel to render. Its mesh is only built the first time."""
+        self.voxel_id = voxel_id
+        if voxel_id not in self.vaos:
+            self.vaos[voxel_id] = self.get_vao()
+        self.vao = self.vaos[voxel_id]
 
     def get_vertex_data(self) -> ndarray:
         # Define a cube with vertices scaled to [0, 1] range

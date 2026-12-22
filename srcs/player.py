@@ -111,6 +111,10 @@ class Player(Camera):
                 voxel_handler.set_voxel()
             elif event.button == 3:  # Right-click: switch interaction mode
                 voxel_handler.switch_interaction_mode()
+            elif event.button in (4, 5):  # Wheel: change the selected slot
+                inventory = self.game.inventory
+                step = 1 if event.button == 5 else -1
+                inventory.select_slot(inventory.selected_slot + step)
 
     def mouse_events(self) -> None:
         """

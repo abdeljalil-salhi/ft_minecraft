@@ -19,6 +19,7 @@ class Chunk:
 
         self.voxels: ndarray = None  # None until a worker has generated them
         self.is_empty = True
+        self.cubes = 0  # Number of voxels that are not air
         self.mesh = ChunkMesh(self.game, self.game.shader.chunk)
         self.water_mesh = ChunkMesh(self.game, self.game.shader.water)
         self.needs_mesh = True  # False once a worker has been asked to build the mesh

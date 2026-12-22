@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 from glm import mat4, ortho, vec4, translate, scale, rotate, vec3
-from moderngl import TRIANGLE_FAN, Program, VertexArray
+from moderngl import TRIANGLE_FAN, Program, Texture, VertexArray
 from numpy import array
 
 from objects.texturing import (
@@ -80,7 +80,7 @@ class Shader:
         w: float,
         h: float,
         color: vec4 = None,
-        use_text: bool = False,
+        texture: Texture = None,
     ) -> None:
         """
         Renders a 2D quad in the HUD at the specified position with the given size and color.
@@ -91,17 +91,15 @@ class Shader:
             w (float): Width of the quad
             h (float): Height of the quad
             color (vec4, optional): Color of the quad. Defaults to white if None.
-            use_text (bool, optional): If True, uses the texturing shader. Defaults to False.
+            texture (Texture, optional): Image to display instead of the color.
         """
         self.hud["projection"].write(self.ortho_projection)
         self.hud["position"].write(array([x, y], dtype="f4"))
         self.hud["size"].write(array([w, h], dtype="f4"))
 
-        if use_text:
+        if texture is not None:
             self.hud["use_texture"].value = True
-            self.game.textures.text_texture.use(
-                location=3
-            )  # Bind text texture to unit 3
+            texture.use(location=3)  # Bind the texture to unit 3
             self.hud["tex"].value = 3
         else:
             self.hud["use_texture"].value = False
@@ -176,8 +174,7 @@ class Shader:
         shader["matrix_model"].write(model)
 
         # Set the voxel_id in the mesh before rendering
-        hud_item_mesh.voxel_id = voxel_id  # Use raw voxel_id, let pack_data handle it
-        hud_item_mesh.vao = hud_item_mesh.get_vao()
+        hud_item_mesh.set_voxel(voxel_id)
 
         # Render the cube
         hud_item_mesh.render()

@@ -12,6 +12,7 @@ from pygame import (
     KEYDOWN,
     OPENGL,
     QUIT,
+    K_F3,
     K_f,
     K_h,
     K_o,
@@ -156,6 +157,8 @@ class Engine:
                     self.scene.renderer.ssao_enabled ^= True
                 elif e.key == K_p:
                     self.scene.renderer.shadows_enabled ^= True
+                elif e.key == K_F3:
+                    self.scene.hud.show_stats ^= True
                 elif e.key == K_f:
                     self.player.toggle_flying()
                 if e.key == K_1:

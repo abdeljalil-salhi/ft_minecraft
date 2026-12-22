@@ -21,7 +21,8 @@ class Textures:
         # If you have Minecraft.ttf, uncomment the following line:
         # self.font = font.Font("assets/Minecraft.ttf", 24)
         self.text_texture = None  # Will be updated dynamically
-        self.text_surface = None  # Keep surface for updates
+        self.text = None  # What is written in this texture
+        self.numbers: dict[int, Texture] = {}  # See `get_number`
 
         # Assign texture units for static textures
         self.no_texture.use(location=0)
@@ -57,49 +58,50 @@ class Textures:
 
         return texture
 
-    def update_text(self, text: str) -> None:
-        """Update the text texture with the given string, handling newlines."""
-        # Split the text into lines based on newline characters
+    def create_text(self, text: str) -> Texture:
+        """Creates a texture with the given string, handling newlines."""
         lines = text.split("\n")
-        if not lines:
-            lines = [""]  # Ensure at least one line to avoid empty surface
-
-        # Render each line to a separate surface
-        line_surfaces = []
-        max_width = 0
-        for line in lines:
-            if line:
-                surface = self.font.render(
-                    line, True, (255, 255, 255), (0, 0, 0, 0)
-                )  # White text, transparent background
-            else:
-                # Handle empty lines by creating a transparent surface with the height of a space
-                surface = Surface((1, self.font.get_linesize()), flags=SRCALPHA)
-                surface.fill((0, 0, 0, 0))
-            line_surfaces.append(surface)
-            max_width = max(max_width, surface.get_width())
-
-        # Calculate total height based on the number of lines and line spacing
+        # White text with a dark outline, readable on any background
+        surfaces = [self.render_line(line) for line in lines]
         line_height = self.font.get_linesize()
-        total_height = line_height * len(lines)
 
-        # Create a single surface to hold all lines
-        self.text_surface = Surface((max_width, total_height), flags=SRCALPHA)
-        self.text_surface.fill((0, 0, 0, 0))
-
-        # Blit each line onto the combined surface
-        for i, surface in enumerate(line_surfaces):
-            self.text_surface.blit(surface, (0, i * line_height))
+        # Blit each line onto a single surface
+        width = max(surface.get_width() for surface in surfaces)
+        text_surface = Surface((width, line_height * len(lines)), flags=SRCALPHA)
+        for i, surface in enumerate(surfaces):
+            text_surface.blit(surface, (0, i * line_height))
 
         # Flip the surface vertically to match OpenGL's texture coordinate system
-        self.text_surface = transform.flip(self.text_surface, False, True)
+        text_surface = transform.flip(text_surface, False, True)
+        texture = self.context.texture(
+            size=text_surface.get_size(),
+            components=4,
+            data=image.tostring(text_surface, "RGBA", False),
+        )
+        texture.filter = (NEAREST, NEAREST)
+        return texture
 
+    def render_line(self, line: str) -> Surface:
+        white = self.font.render(line, True, (255, 255, 255))
+        black = self.font.render(line, True, (30, 30, 30))
+        size = (white.get_width() + 2, white.get_height() + 2)
+        surface = Surface(size, flags=SRCALPHA)
+        for position in ((0, 1), (2, 1), (1, 0), (1, 2)):
+            surface.blit(black, position)
+        surface.blit(white, (1, 1))
+        return surface
+
+    def update_text(self, text: str) -> None:
+        """Update the text texture with the given string, if it's different."""
+        if text == self.text:
+            return
+        self.text = text
         if self.text_texture:
             self.text_texture.release()  # Release old texture to avoid memory leak
-        self.text_texture = self.context.texture(
-            size=self.text_surface.get_size(),
-            components=4,
-            data=image.tostring(self.text_surface, "RGBA", False),
-        )
-        self.text_texture.filter = (NEAREST, NEAREST)
-        self.text_texture.use(location=3)
+        self.text_texture = self.create_text(text)
+
+    def get_number(self, number: int) -> Texture:
+        """Returns the texture of a number. Each one is only created once."""
+        if number not in self.numbers:
+            self.numbers[number] = self.create_text(str(number))
+        return self.numbers[number]
