@@ -19,8 +19,11 @@ from numpy import array, clip, frombuffer, linspace, ndarray, pad, sqrt  # noqa:
 from pygame import HIDDEN, Surface, image, surfarray, transform  # noqa: E402
 
 from objects.menu import PANORAMA  # noqa: E402
+from objects.texturing import Texture, is_plant, is_solid  # noqa: E402
 from settings import FAR, NEAR  # noqa: E402
+from srcs.biomes import get_column  # noqa: E402
 from srcs.engine import Engine  # noqa: E402
+from srcs.villages import LOTS  # noqa: E402
 from srcs.worlds import create_world, delete_world  # noqa: E402
 
 # In pixels, for each side. Smaller than what the screen shows of it, it would be blurry
@@ -39,10 +42,11 @@ RENDER_DISTANCE = 20  # In chunks. More than in the game: it only has to be draw
 BLUR_DISTANCES = (60, 350)
 BLUR_RADIUS = 3  # In pixels of the final image
 FOG_DISTANCE = 15  # In chunks. Less than RENDER_DISTANCE: more fog than in the game
-TIME = 0.735  # A bit before the sunset (see srcs/daytime.py)
+TIME = 0.759  # The end of the sunset, when the torches start to be visible (see srcs/daytime.py)
 GLOW = 0.16  # Light around what is bright
 WARMTH = (1.18, 1.13, 1.08)  # Red, green, blue: also a bit lighter
-POSITION = (0, 82, 0)
+VILLAGE = (1391, -1902)  # Its center, X and Z
+POSITION = (1420, 61.5, -1902)
 # Direction of the camera, and what is at the top of the photo
 SIDES = (
     (vec3(1, 0, 0), vec3(0, 1, 0)),
@@ -128,6 +132,29 @@ class Camera(Engine):
         return transform.flip(photo, False, True)
 
 
+def add_torches(game: Engine) -> None:
+    """Along the 2 paths of the village, next to its houses, and in the meadows."""
+    world, (x, z) = game.scene.world, VILLAGE
+    places = [(x + d, z + side) for d in range(-32, 33, 8) for side in (-3, 3)]
+    places += [(x + side, z + d) for d in range(-30, 31, 10) for side in (-3, 3)]
+    places += [(x + dx + 5, z + dz) for dx, dz in LOTS]
+    places += [(x + dx, z + dz) for dx in range(-41, 80, 11) for dz in range(-52, 53, 13)]
+    torches = []
+    for x, z in places:
+        y = get_column(SEED, x, z)[0]
+        above = world.get_voxel(x, y, z)
+        if is_solid(world.get_voxel(x, y - 1, z)) and (above == 0 or is_plant(above)):
+            torches.append([x, y, z, Texture.TORCH.value])
+    world.set_voxels(torches)
+
+
+def load_chunks(game: Engine) -> None:
+    jobs = game.scene.world
+    while jobs.positions_to_load or jobs.voxel_jobs or jobs.mesh_jobs:
+        jobs.stream()
+        sleep(0.002)
+
+
 def main() -> None:
     world = create_world("panorama", SEED)
     game = Camera()
@@ -143,10 +170,11 @@ def main() -> None:
 
     position = [float(axis) for axis in sys.argv[1:4]] or POSITION
     game.player.position = dvec3(*position)
-    jobs = game.scene.world
-    while jobs.positions_to_load or jobs.voxel_jobs or jobs.mesh_jobs:
-        jobs.stream()
-        sleep(0.002)
+    game.scene.world.stream()
+    load_chunks(game)
+    add_torches(game)
+    game.scene.world.stream()
+    load_chunks(game)
     # A side of the cube is 90 degrees: 1 on each side at a distance of 1, plus the margin
     tangent = PHOTO_SIZE / CROPPED_SIZE
     game.player.tan_x = game.player.tan_y = tangent
