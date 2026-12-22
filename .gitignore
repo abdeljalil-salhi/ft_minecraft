@@ -4,3 +4,4 @@ venv
 test
 scripts
 saves
+.cache
