@@ -96,7 +96,6 @@ def make_music(name: str, chords: list, bells: list, wind: tuple, bell_volume: f
 
 makedirs("assets/sounds/music", exist_ok=True)
 
-# Forest and sakura use the soundtracks
 make_music("swamp", [(-12, -5, 0, 3), (-14, -5, 1, 2), (-12, -4, 0, 3), (-13, -6, -1, 2)],
            [0, 3, 6, 7], (200, 700, 0.35), 0.10)
 make_music("savanna", [(-12, 0, 4, 7), (-7, 0, 5, 9), (-12, 0, 4, 9), (-5, 2, 7, 11)],
@@ -125,3 +124,8 @@ t = times(1.5)
 save("fuse", noise(1.5, 2500, 9000) * (0.2 + 0.8 * t / t[-1]) * np.minimum((1.5 - t) / 0.02, 1), 0.5)
 boom = noise(1.8, 20, 300) * fade_out(1.8, 3) + 0.4 * noise(1.8, 200, 3000) * fade_out(1.8, 9)
 save("explosion", np.tanh(3 * boom), 0.95)
+
+make_music("forest", [(-12, -5, 4, 11), (-7, 0, 4, 9), (-3, 0, 7, 12), (-5, 2, 7, 11), (-10, 2, 5, 9), (-5, -1, 2, 7)],
+           [0, 2, 4, 7, 11, 12, 14], (1500, 5000, 0.07), 0.20)
+make_music("sakura", [(-12, -5, 0, 7), (-8, -1, 4, 11), (-7, 0, 5, 12), (-5, 2, 7, 9)],
+           [0, 2, 7, 9, 12, 14, 19, 21], (1200, 4000, 0.05), 0.26)

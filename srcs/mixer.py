@@ -12,8 +12,8 @@ if TYPE_CHECKING:
     from srcs.engine import Engine
 
 MUSIC = {
-    Biome.FOREST: "soundtrack/minecraft",
-    Biome.SAKURA: "soundtrack/subwoofer_lullaby",
+    Biome.FOREST: "music/forest",
+    Biome.SAKURA: "music/sakura",
     Biome.SWAMP: "music/swamp",
     Biome.SAVANNA: "music/savanna",
     Biome.DESERT: "music/desert",
