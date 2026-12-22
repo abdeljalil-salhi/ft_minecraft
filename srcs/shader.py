@@ -1,10 +1,14 @@
 from typing import TYPE_CHECKING
 from glm import mat4, ortho, vec4, translate, scale, rotate, vec3
-from math import floor
 from moderngl import TRIANGLE_FAN, Program, VertexArray
 from numpy import array
 
-from objects.texturing import CLOUD_SCALE, SKYBOX_COLOR, WATER_AREA, WATER_LINE
+from objects.texturing import (
+    CLOUD_SCALE,
+    SKYBOX_COLOR,
+    UNDERWATER_COLOR,
+    UNDERWATER_DISTANCE,
+)
 from settings import CHUNK_SIZE, RENDER_DISTANCE
 
 if TYPE_CHECKING:
@@ -131,7 +135,6 @@ class Shader:
         saved_shading_mode = shader["shading_mode"].value
         saved_textures_enabled = shader["textures_enabled"].value
         saved_skybox_color = shader["skybox_color"].read()
-        saved_water_line = shader["water_line"].value
 
         # Set up uniforms for the chunk shader
         shader["unit_no_texture"] = 0
@@ -139,8 +142,8 @@ class Shader:
         self.game.textures.texture_array.use(location=1)
         shader["textures_enabled"].value = True
         shader["shading_mode"].value = 1  # Use directional shading for a 3D effect
+        shader["is_underwater"] = False  # Restored by `update` at the next frame
         shader["skybox_color"].write(SKYBOX_COLOR)
-        shader["water_line"] = WATER_LINE
 
         # Create a model matrix to position and scale the cube
         model = mat4(1.0)
@@ -180,7 +183,6 @@ class Shader:
         shader["shading_mode"].value = saved_shading_mode
         shader["textures_enabled"].value = saved_textures_enabled
         shader["skybox_color"].write(saved_skybox_color)
-        shader["water_line"] = saved_water_line
 
     def set_uniforms_on_init(self) -> None:
         """
@@ -188,9 +190,6 @@ class Shader:
         """
         self.chunk["matrix_projection"].write(self.player.matrix_projection)
         self.chunk["matrix_model"].write(mat4())
-        self.chunk["skybox_color"].write(SKYBOX_COLOR)
-        self.chunk["water_line"] = WATER_LINE
-        self.chunk["render_distance"] = RENDER_DISTANCE * CHUNK_SIZE
         self.chunk["unit_no_texture"] = 0
         self.chunk["unit_texture_array"] = 1
 
@@ -200,8 +199,13 @@ class Shader:
 
         self.water["matrix_projection"].write(self.player.matrix_projection)
         self.water["unit_texture"] = 2
-        self.water["water_area"] = WATER_AREA
-        self.water["water_line"] = WATER_LINE
+
+        # The fog is the same for everything in the world
+        for shader in (self.chunk, self.water):
+            shader["skybox_color"].write(SKYBOX_COLOR)
+            shader["render_distance"] = RENDER_DISTANCE * CHUNK_SIZE
+            shader["underwater_color"].write(UNDERWATER_COLOR)
+            shader["underwater_distance"] = UNDERWATER_DISTANCE
 
         self.clouds["matrix_projection"].write(self.player.matrix_projection)
         self.clouds["skybox_color"].write(SKYBOX_COLOR)
@@ -215,7 +219,8 @@ class Shader:
         self.chunk["matrix_view"].write(self.player.matrix_view)
         self.voxel_marker["matrix_view"].write(self.player.matrix_view)
         self.water["matrix_view"].write(self.player.matrix_view)
-        self.water["center"] = (floor(self.player.position.x), floor(self.player.position.z))
+        for shader in (self.chunk, self.water):
+            shader["is_underwater"] = self.player.is_underwater
         self.clouds["matrix_view"].write(self.player.matrix_view)
 
     def get_program(self, shader_name: str) -> Program:

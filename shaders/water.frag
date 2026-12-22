@@ -2,30 +2,32 @@
 
 layout (location = 0) out vec4 fragColor; // Final output color
 
-const vec3 gamma = vec3(2.2);            // Gamma correction factor
-const vec3 inv_gamma = 1 / gamma;        // Inverse gamma for final correction
-
 in vec2 uv;                              // Interpolated texture coordinates from vertex shader
 
-uniform sampler2D unit_texture;         // Water texture
+uniform sampler2D unit_texture;          // Water texture
+uniform vec3 skybox_color;
+uniform float render_distance;           // Distance where the chunks stop being loaded
+uniform bool is_underwater;              // Set when the camera is under the water
+uniform vec3 underwater_color;
+uniform float underwater_distance;
 
 void main(void)
 {
-    // Sample the texture color at the current UV coordinate
-    vec3 texture_color = texture(unit_texture, uv).rgb;
+    vec3 color = texture(unit_texture, uv).rgb;
+    float alpha = 0.65;
 
-    // Apply gamma correction to linearize the texture color
-    texture_color = pow(texture_color, gamma);
-
-    // Compute the distance from the camera using perspective depth
+    // Same fog as the chunks (see chunk.frag)
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;
+    float fog = 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0));
+    color = mix(color, skybox_color, fog);
+    alpha = mix(alpha, 1.0, fog);
 
-    // Compute the fog alpha based on exponential falloff
-    float alpha = mix(0.5, 0.0, 1.0 - exp(-0.000002 * fog_distance * fog_distance));
+    if (is_underwater)
+    {
+        float water_fog = 1.0 - exp2(-3.0 * fog_distance / underwater_distance);
+        color = mix(color, underwater_color, water_fog);
+        alpha = mix(alpha, 1.0, water_fog);
+    }
 
-    // Apply inverse gamma correction to return to sRGB space
-    texture_color = pow(texture_color, inv_gamma);
-
-    // Output the final color with computed alpha (transparency)
-    fragColor = vec4(texture_color, alpha);
+    fragColor = vec4(color, alpha);
 }

@@ -1,7 +1,7 @@
 from os import makedirs, replace
 from sqlite3 import Connection, DatabaseError, Error, OperationalError, connect
 
-from settings import SAVES_DIRECTORY, SEED
+from settings import SAVES_DIRECTORY, SEED, WORLD_VERSION
 
 
 class Save:
@@ -9,14 +9,14 @@ class Save:
     Keeps the voxels changed by the player on the disk, in a SQLite database.
 
     Only the changes are saved: the rest of the world is always generated the same way
-    from the seed. Each seed has its own file.
+    from the seed. Each seed has its own file (and each version of the generation).
 
     A problem with the file must never stop the game: in the worst case, a warning is
     printed and the changes are not saved.
     """
 
     def __init__(self) -> None:
-        self.path = f"{SAVES_DIRECTORY}/world_{SEED}.db"
+        self.path = f"{SAVES_DIRECTORY}/world_{SEED}_v{WORLD_VERSION}.db"
         self.database: Connection = None
         try:
             makedirs(SAVES_DIRECTORY, exist_ok=True)

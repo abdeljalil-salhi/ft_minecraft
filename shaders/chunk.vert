@@ -22,7 +22,6 @@ uniform int shading_mode;
 out vec3 voxel_color;              // Final color for this voxel
 out vec2 uv;                       // UV coordinate for this vertex
 out float shading;                 // Shading intensity based on face direction and AO
-out vec3 fragment_world_position;  // World position of the fragment for underwater effects
 
 
 // Ambient Occlusion brightness levels (0 = darkest, 3 = brightest)
@@ -32,10 +31,11 @@ const float ao_values[4] = float[4](
 );
 
 // Base shading per face direction (top, bottom, right, left, front, back)
-const float face_shading[6] = float[6](
+const float face_shading[7] = float[7](
     1.0, 0.5,  // top, bottom
     0.5, 0.8,  // right, left
-    0.5, 0.8   // front, back
+    0.5, 0.8,  // front, back
+    1.0        // plants
 );
 
 // 4 UV coordinates for a quad (2 triangles per face)
@@ -129,10 +129,6 @@ void main()
     else if (shading_mode == 2)
         shading = face_shading[face_id] * ao_values[ao_id];  // Directional + AO
     
-    // Set fragment world position
-    // This is the position in world space, used for effects like underwater rendering
-    fragment_world_position = (matrix_model * vec4(in_position, 1.0)).xyz;
-
     // Final position in clip space
-    gl_Position = matrix_projection * matrix_view * vec4(fragment_world_position, 1.0);
+    gl_Position = matrix_projection * matrix_view * matrix_model * vec4(in_position, 1.0);
 }

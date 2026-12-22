@@ -24,6 +24,9 @@ MAX_RAY_DISTANCE = 6.0
 # WORLD SETTINGS
 SEED = 16
 SAVES_DIRECTORY = "saves"
+# To increase when the generation changes: the voxels saved in the previous world would
+# be at the wrong place in the new one
+WORLD_VERSION = 2
 
 CHUNK_SIZE = 48
 H_CHUNK_SIZE = CHUNK_SIZE // 2
@@ -33,16 +36,16 @@ CHUNK_SPHERE_RADIUS = H_CHUNK_SIZE * sqrt(3.0)
 
 PADDED_SIZE = CHUNK_SIZE + 2  # A chunk with a border of 1 voxel on each side
 
-WORLD_HEIGHT = 2  # In chunks. The world has no limits on X and Z
-CENTER_Y = WORLD_HEIGHT * H_CHUNK_SIZE
+WORLD_HEIGHT = 3  # In chunks. The world has no limits on X and Z
+SEA_LEVEL = 40  # The voxels under this height are filled with water
 
 
 # STREAMING SETTINGS
 RENDER_DISTANCE = 10  # In chunks: how far chunks are visible around the player
 UNLOAD_DISTANCE = RENDER_DISTANCE + 3  # Further than that, chunks are forgotten
 WORKER_THREADS = 2
-MAX_JOBS = 8  # Jobs given to the workers at once (more = less reactive to movement)
-MAX_UPLOADS = 4  # Meshes sent to the GPU per frame (more = faster loading, less smooth)
+MAX_JOBS = 16  # Jobs given to the workers at once (more = less reactive to movement)
+MAX_UPLOADS = 8  # Meshes sent to the GPU per frame (more = faster loading, less smooth)
 
 
 # PLAYER SETTINGS
@@ -52,12 +55,20 @@ PLAYER_DEPTH = 0.6
 PLAYER_ROTATION_SPEED = 0.003
 
 # Speeds in voxels per second
-WALK_SPEED = 1.0  # From the subject. Minecraft's is 4.3
-SPRINT_MULTIPLIER = 2.0
-FLY_MULTIPLIER = 20.0
+# The ones below are comfortable to play with, close to Minecraft's.
+# To follow the subject exactly, replace them with these lines:
+#   WALK_SPEED = 1.0         # "Walking speed of approximately 1 cube per second"
+#   SPRINT_MULTIPLIER = 2.0  # "and 2 cubes per second when sprinting"
+#   FLY_MULTIPLIER = 20.0    # "running speed multiplied by 20 when flying"
+WALK_SPEED = 4.3
+SPRINT_MULTIPLIER = 1.6
+FLY_MULTIPLIER = 5.0
 JUMP_SPEED = 8.0  # High enough to jump a bit more than 1 voxel
 GRAVITY = 25.0  # Added to the falling speed each second
 MAX_FALL_SPEED = 50.0
+SWIM_MULTIPLIER = 0.7  # Slower in the water
+SWIM_UP_SPEED = 3.0
+SINK_SPEED = 1.0
 
 MAX_MOVE_STEP = 0.4  # Longer moves are split, to never go through a voxel
 PLAYER_POSITION = vec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)

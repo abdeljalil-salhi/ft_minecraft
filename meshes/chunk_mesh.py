@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+from moderngl import Program
 from numpy import ndarray
 
 from meshes.base_mesh import BaseMesh
@@ -14,10 +15,10 @@ class ChunkMesh(BaseMesh):
     only be used from the thread that created its context.
     """
 
-    def __init__(self, game: "Engine") -> None:
+    def __init__(self, game: "Engine", shader: Program) -> None:
         super().__init__()
         self.context = game.context
-        self.shader = game.shader.chunk
+        self.shader = shader
 
         self.vbo_format = "1u4"
         self.attrs = ("packed_data",)

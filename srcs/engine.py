@@ -36,7 +36,7 @@ from moderngl import BLEND, CULL_FACE, DEPTH_TEST, create_context
 from sys import exit
 
 from objects.inventory import Inventory
-from objects.texturing import SKYBOX_COLOR
+from objects.texturing import SKYBOX_COLOR, UNDERWATER_COLOR
 from settings import WINDOW_RESOLUTION, WINDOW_TITLE
 from srcs.mixer import Mixer
 from srcs.player import Player
@@ -129,7 +129,8 @@ class Engine:
         display.set_caption(f"{WINDOW_TITLE} - {self.clock.get_fps():.0f}fps")
 
     def render(self) -> None:
-        self.context.clear(color=SKYBOX_COLOR)
+        is_underwater = self.player.is_underwater
+        self.context.clear(color=UNDERWATER_COLOR if is_underwater else SKYBOX_COLOR)
         self.scene.render()
         display.flip()
 

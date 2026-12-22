@@ -6,9 +6,6 @@ from settings import SEED
 # Everything random in the world comes from `hash3`: the same position and seed
 # always give the same number, so a chunk can be regenerated identically at any
 # time, in any order, and on any machine.
-#
-# NOTE: SEED is baked in when numba compiles these functions, so they must not use
-# `cache=True`: changing the seed in settings.py would keep using the old one.
 
 MASK_32 = 0xFFFFFFFF  # Keeps only the lowest 32 bits of a number
 
@@ -17,7 +14,7 @@ MASK_32 = 0xFFFFFFFF  # Keeps only the lowest 32 bits of a number
 NOISE2_SCALE = 1.2
 
 
-@njit
+@njit(cache=True)
 def hash3(x: int, y: int, z: int) -> int:
     """
     Scrambles a 3D integer position into a number between 0 and 2^32 - 1.
@@ -31,7 +28,7 @@ def hash3(x: int, y: int, z: int) -> int:
     return h ^ (h >> 15)
 
 
-@njit
+@njit(cache=True)
 def random3(x: int, y: int, z: int, salt: int = 0) -> float:
     """
     Random number in [0, 1) that depends only on the position.
@@ -42,19 +39,19 @@ def random3(x: int, y: int, z: int, salt: int = 0) -> float:
     return hash3(x + salt * 7919, y, z) / 4294967296.0
 
 
-@njit
+@njit(cache=True)
 def fade(t: float) -> float:
     """Smooth curve from 0 to 1 (6t^5 - 15t^4 + 10t^3), hides the noise grid."""
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 
-@njit
+@njit(cache=True)
 def lerp(a: float, b: float, t: float) -> float:
     """Linear interpolation: a when t = 0, b when t = 1."""
     return a + t * (b - a)
 
 
-@njit
+@njit(cache=True)
 def gradient2(ix: int, iz: int, dx: float, dz: float) -> float:
     """Dot product between a corner's random direction (1 of 8) and the offset to it."""
     h = hash3(ix, 0, iz) & 7
@@ -66,7 +63,7 @@ def gradient2(ix: int, iz: int, dx: float, dz: float) -> float:
     return 1.41421356 * (d if h & 2 else -d)
 
 
-@njit
+@njit(cache=True)
 def gradient3(ix: int, iy: int, iz: int, dx: float, dy: float, dz: float) -> float:
     """Same as `gradient2`, with the 12 directions pointing to the edges of a cube."""
     h = hash3(ix, iy, iz) % 12
@@ -79,7 +76,7 @@ def gradient3(ix: int, iy: int, iz: int, dx: float, dy: float, dz: float) -> flo
     return (a if h & 1 else -a) + (b if h & 2 else -b)
 
 
-@njit
+@njit(cache=True)
 def noise2(x: float, y: float) -> float:
     """
     Generate 2D gradient (Perlin) noise, between -1.2 and 1.2 (mostly -0.9 to 0.9).
@@ -105,7 +102,7 @@ def noise2(x: float, y: float) -> float:
     return value * NOISE2_SCALE
 
 
-@njit
+@njit(cache=True)
 def noise3(x: float, y: float, z: float) -> float:
     """
     Generate 3D gradient (Perlin) noise, between -1 and 1.

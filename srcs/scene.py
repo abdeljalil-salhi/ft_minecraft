@@ -5,7 +5,6 @@ from moderngl import CULL_FACE, DEPTH_TEST
 from objects.hud import HUD
 from objects.clouds import Clouds
 from objects.voxel_marker import VoxelMarker
-from objects.water import Water
 from srcs.world import World
 
 if TYPE_CHECKING:
@@ -29,9 +28,6 @@ class Scene:
 
         # Create the voxel marker (e.g., for block highlighting/placement)
         self.voxel_marker = VoxelMarker(self.world.voxel_handler)
-
-        # Create water system (water surface rendering)
-        self.water = Water(self.game)
 
         # Create cloud system (procedural sky clouds)
         self.clouds = Clouds(self.game)
@@ -58,8 +54,10 @@ class Scene:
 
         # Render procedural clouds and water surface
         # Clouds are rendered without culling to ensure they are always visible
-        self.clouds.render()
-        self.water.render()
+        # The water has to be visible from above and from below
+        if not self.game.player.is_underwater:
+            self.clouds.render()
+        self.world.render_water()
 
         # Re-enable face culling for performance (for next objects)
         self.game.context.enable(CULL_FACE)

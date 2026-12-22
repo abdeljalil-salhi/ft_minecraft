@@ -28,32 +28,48 @@ class Texture(Enum):
     BEEHIVE = 12
     OAK_LEAVES = 13
     GOLD_BLOCK = 14
+    RED_SAND = 15
+    TERRACOTTA = 16
+    LIGHT_TERRACOTTA = 17
+    BROWN_TERRACOTTA = 18
+    MUD = 19
+    SWAMP_GRASS = 20
+    DRY_GRASS = 21
+    SNOWY_GRASS = 22
+    CACTUS = 23
+    GRAVEL = 24
+    COAL_ORE = 25
+    IRON_ORE = 26
+    GOLD_ORE = 27
+    DARK_WOOD = 28
+    BIRCH_WOOD = 29
+    DARK_LEAVES = 30
+    BIRCH_LEAVES = 31
+    # Not solid (see `FIRST_NON_SOLID`)
+    WATER = 32
+    TALL_GRASS = 33
+    RED_FLOWER = 34
+    YELLOW_FLOWER = 35
+    BLUE_FLOWER = 36
+    RED_MUSHROOM = 37
+    BROWN_MUSHROOM = 38
+    DEAD_BUSH = 39
 
 
-# Terrain levels
-class TerrainLevel(Enum):
-    """
-    Enum representing different terrain levels in the game.
-    """
-
-    SAND = 7
-    GRASS = 8
-    DIRT = 40
-    STONE = 49
-    SNOW = 54
+# The voxels from this one are not solid: they don't hide the faces behind them, and the
+# player can go through them
+FIRST_NON_SOLID = Texture.WATER.value
+FIRST_PLANT = Texture.TALL_GRASS.value
 
 
-# Tree settings
-TREE_PROBABILITY = 0.02
-TREE_WIDTH, TREE_HEIGHT = 4, 8
-TREE_H_WIDTH, TREE_H_HEIGHT = TREE_WIDTH // 2, TREE_HEIGHT // 2
-
-BEEHIVE_PROBABILITY = 0.03
+def is_solid(voxel_id: int) -> bool:
+    """Checks if a voxel blocks the player: not air, water or a plant."""
+    return 0 < voxel_id < FIRST_NON_SOLID
 
 
-# Water settings
-WATER_LINE = 5.8
-WATER_AREA = 24000  # Side of the water square, always centered on the player
+# Tint and view distance (in voxels) under the water
+UNDERWATER_COLOR = vec3(0.05, 0.2, 0.45)
+UNDERWATER_DISTANCE = 40.0
 
 
 # Cloud settings
@@ -63,9 +79,3 @@ CLOUD_HEIGHT = WORLD_HEIGHT * CHUNK_SIZE * 2
 CLOUD_SPEED = 3.0  # In voxels per second
 CLOUD_AREA = 192  # Side of the cloud square around the player, in cloud cells
 CLOUD_MARGIN = 16  # Cells the player can cross before the clouds are rebuilt
-
-# Cluster parameters
-CLUSTER_FREQUENCY = 0.05  # Frequency changes every 50 voxels (higher = more frequent)
-CLUSTER_THRESHOLD = (
-    0.765  # Threshold for placing a cluster, in [-1, 1] noise (higher = rarer)
-)

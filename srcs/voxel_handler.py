@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
+from objects.texturing import Texture, is_solid
 from settings import (
     CHUNK_AREA,
     CHUNK_SIZE,
@@ -62,7 +63,8 @@ class VoxelHandler:
         while not (max_x > 1.0 and max_y > 1.0 and max_z > 1.0):
             result = self.get_voxel_id(voxel_world_position=current_voxel_position)
 
-            if result[0]:
+            # Look through the water, but plants can be picked
+            if result[0] not in (0, Texture.WATER.value):
                 (
                     self.voxel_id,
                     self.voxel_index,
@@ -108,7 +110,7 @@ class VoxelHandler:
             voxel_id, _, _, chunk = self.get_voxel_id(position)
 
             # No chunk means that the position is outside of the world
-            if chunk is None or voxel_id or self.new_voxel_id == 0:
+            if chunk is None or is_solid(voxel_id) or self.new_voxel_id == 0:
                 return
 
             # The player can't be walled in by its own voxel
@@ -121,7 +123,7 @@ class VoxelHandler:
     def remove_voxel(self) -> None:
         if self.voxel_id:
             self.game.mixer.harvest_sound.play()
-            self.world.set_voxel(tuple(self.voxel_world_position), 0)
+            self.world.remove_voxel(tuple(self.voxel_world_position))
 
     def get_voxel_id(self, voxel_world_position: ivec3) -> tuple:
         """

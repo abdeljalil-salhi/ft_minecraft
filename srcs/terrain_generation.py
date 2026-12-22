@@ -1,176 +1,270 @@
 from numba import njit
-from numpy import ndarray
+from numpy import empty, ndarray
 
-from objects.texturing import (
-    BEEHIVE_PROBABILITY,
-    CLUSTER_FREQUENCY,
-    CLUSTER_THRESHOLD,
-    TREE_H_HEIGHT,
-    TREE_H_WIDTH,
-    TREE_HEIGHT,
-    TREE_PROBABILITY,
-    TerrainLevel,
-    Texture,
+from objects.texturing import Texture
+from settings import CHUNK_AREA, CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT
+from srcs.biomes import Biome, get_column
+from srcs.noise import hash3, noise2, noise3, random3
+from srcs.vegetation import TREE_MARGIN, add_plant, add_tree
+
+# The random decisions of `random3` each use a different salt:
+# 11-12: biomes, 21-29: this file, 41 and more: vegetation
+
+SNOW_HEIGHT = SEA_LEVEL + 56  # Top of the mountains
+
+# Ores: (voxel id, highest y, chance per cell, number of steps of the vein)
+ORE_CELL = 12  # The world is divided in cubes of this size, with 1 vein at most per ore
+ORES = (
+    (Texture.COAL_ORE.value, 110, 0.45, 26),
+    (Texture.IRON_ORE.value, 70, 0.35, 18),
+    (Texture.GOLD_ORE.value, 34, 0.20, 12),
+    (Texture.DIAMOND_ORE.value, 18, 0.14, 9),
 )
-from srcs.noise import fade, noise2, noise3, random3
-from settings import CENTER_Y, CHUNK_AREA, CHUNK_SIZE
-
-# Salts for `random3`: one per decision, so they don't share the same random number
-SALT_SURFACE = 1
-SALT_TREE = 2
-SALT_LEAF_TYPE = 3
-SALT_LEAF_SHAPE = 4
-SALT_BEEHIVE = 5
-
-# Controls the size of the continents: higher = smaller, lower = larger
-CONTINENT_FREQUENCY = 0.0015
+ORE_MARGIN = 6  # How far a vein can go out of its cell
 
 
-@njit
-def get_height(x: int, z: int) -> int:
-    # Continents: very wide noise, turned into 0 in the sea and 1 on the land,
-    # with a smooth slope in between (the coast)
-    continent = noise2(x * CONTINENT_FREQUENCY, z * CONTINENT_FREQUENCY)
-    land = fade(min(max((continent + 0.35) / 0.35, 0.0), 1.0))
-
-    # Terrain parameters
-    amplitude1 = CENTER_Y
-    amplitude2, amplitude4, amplitude8 = (
-        amplitude1 * 0.5,
-        amplitude1 * 0.25,
-        amplitude1 * 0.125,
-    )
-    frequency1 = 0.005
-    frequency2, frequency4, frequency8 = frequency1 * 2, frequency1 * 4, frequency1 * 8
-
-    # Erosion effect
-    if noise2(0.1 * x, 0.1 * z) < 0:
-        amplitude1 /= 1.05
-
-    # Terrain generation
-    height = noise2(x * frequency1, z * frequency1) * amplitude1 + amplitude1
-    height += noise2(x * frequency2, z * frequency2) * amplitude2 - amplitude2
-    height += noise2(x * frequency4, z * frequency4) * amplitude4 + amplitude4
-    height += noise2(x * frequency8, z * frequency8) * amplitude8 - amplitude8
-
-    # Always at least 1 voxel, to have a seabed
-    return int(max(height * land, 1))
-
-
-@njit
+@njit(cache=True)
 def get_index(x: int, y: int, z: int) -> int:
     return x + CHUNK_SIZE * z + CHUNK_AREA * y
 
 
-@njit
-def set_voxel_id(
+# nogil: lets the other threads run during this function (it's called by the workers)
+@njit(nogil=True, cache=True)
+def generate_terrain(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
+    """
+    Fills the voxels of a chunk.
+
+    Args:
+        voxels (ndarray): Voxels of the chunk, full of 0
+        wx, wy, wz (int): World position of the first voxel of the chunk
+    """
+    # The trees of the neighboring chunks can have leaves in this one, so the ground is
+    # computed a bit further than the chunk
+    size = CHUNK_SIZE + 2 * TREE_MARGIN
+    heights = empty((size, size), dtype="int32")
+    biomes = empty((size, size), dtype="uint8")
+    for x in range(size):
+        for z in range(size):
+            heights[x, z], biomes[x, z] = get_column(
+                wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
+            )
+
+    for x in range(CHUNK_SIZE):
+        for z in range(CHUNK_SIZE):
+            height = heights[x + TREE_MARGIN, z + TREE_MARGIN]
+            biome = biomes[x + TREE_MARGIN, z + TREE_MARGIN]
+            fill_column(voxels, x, z, wx, wy, wz, height, biome)
+
+    add_ores(voxels, wx, wy, wz)
+
+    for x in range(size):
+        for z in range(size):
+            height = heights[x, z]
+            # Nothing grows in the water, or above the entrance of a cave
+            tx, tz = wx + x - TREE_MARGIN, wz + z - TREE_MARGIN
+            if height < SEA_LEVEL or is_cave(tx, height - 1, tz, height):
+                continue
+            add_tree(voxels, wx, wy, wz, tx, height, tz, biomes[x, z])
+
+    for x in range(CHUNK_SIZE):
+        for z in range(CHUNK_SIZE):
+            height = heights[x + TREE_MARGIN, z + TREE_MARGIN]
+            y = height - wy
+            if height < SEA_LEVEL or not 0 <= y < CHUNK_SIZE:
+                continue
+            if voxels[get_index(x, y, z)] or is_cave(wx + x, height - 1, wz + z, height):
+                continue
+            voxels[get_index(x, y, z)] = add_plant(
+                wx + x, height, wz + z, biomes[x + TREE_MARGIN, z + TREE_MARGIN]
+            )
+
+
+@njit(cache=True)
+def fill_column(
     voxels: ndarray,
     x: int,
-    y: int,
     z: int,
     wx: int,
     wy: int,
     wz: int,
-    world_height: int,
+    height: int,
+    biome: int,
 ) -> None:
-    voxel_id = 0
+    """Fills the ground and the water of a column of the chunk."""
+    top = max(height, SEA_LEVEL)
+    for y in range(min(top - wy, CHUNK_SIZE)):
+        world_y = wy + y
+        if world_y >= height:
+            voxels[get_index(x, y, z)] = Texture.WATER.value
+        elif not is_cave(wx + x, world_y, wz + z, height):
+            voxels[get_index(x, y, z)] = get_ground(
+                wx + x, world_y, wz + z, height, biome
+            )
 
-    if wy < world_height - 1:
-        # Generating caves
-        if (
-            noise3(wx * 0.09, wy * 0.09, wz * 0.09) > 0
-            and noise2(wx * 0.1, wz * 0.1) * 3 + 3 < wy < world_height - 10
-        ):
-            voxel_id = 0
-        else:
-            if is_in_cluster(wx, wy, wz):
-                voxel_id = Texture.DIAMOND_ORE.value
-            else:
-                voxel_id = Texture.STONE.value
+
+@njit(cache=True)
+def is_cave(x: int, y: int, z: int, height: int) -> bool:
+    """
+    Checks if there is a cave at the given position.
+
+    Wormholes: a 3D noise is close to 0 along a curved surface. Where 2 different
+    surfaces cross each other, it makes a curved line: that's the path of the tunnel.
+    """
+    if y < 2:
+        return False  # Keep a floor
+
+    # The tunnels are thinner near the ground, else it would be full of holes. Where the
+    # third noise is high they keep their size, which makes the natural entrances
+    depth = height - y
+    if height <= SEA_LEVEL + 2:
+        # Under the water and the beaches: stay far, the water would be above a hole
+        if depth < 8:
+            return False
+        size = 0.075
+    elif depth < 12:
+        size = 0.075 if noise2(x * 0.018 + 640.5, z * 0.018) > 0.42 else 0.0
+        if size == 0.0 and depth >= 6:
+            size = 0.035
+        if size == 0.0:
+            return False
     else:
-        rng = int(7 * random3(wx, wy, wz, SALT_SURFACE))
-        ry = wy - rng
-        if TerrainLevel.SNOW.value <= ry < world_height:
-            voxel_id = Texture.SNOW.value
-        elif TerrainLevel.STONE.value <= ry < TerrainLevel.SNOW.value:
-            voxel_id = Texture.STONE.value
-        elif TerrainLevel.DIRT.value <= ry < TerrainLevel.STONE.value:
-            voxel_id = Texture.DIRT.value
-        elif TerrainLevel.GRASS.value <= ry < TerrainLevel.DIRT.value:
-            voxel_id = Texture.GRASS.value
+        size = 0.075
+
+    if abs(noise3(x * 0.021, y * 0.03, z * 0.021)) < size:
+        if abs(noise3(x * 0.021 + 150.5, y * 0.03, z * 0.021 + 70.5)) < size:
+            return True
+
+    # Big rooms, only deep in the ground
+    return y < 28 and depth > 14 and noise3(x * 0.028, y * 0.05 + 300.5, z * 0.028) > 0.52
+
+
+@njit(cache=True)
+def get_ground(x: int, y: int, z: int, height: int, biome: int) -> int:
+    """Chooses the solid voxel at the given position, from its depth and its biome."""
+    depth = height - 1 - y
+    soil = 3 + hash3(x, 0, z) % 3  # Thickness of the layer above the stone
+
+    # The canyon has no soil: its colored layers go deep in the ground
+    if biome == Biome.CANYON.value and depth < 45 and height > SEA_LEVEL + 2:
+        return get_canyon_layer(x, y, z, depth, height)
+
+    if depth >= soil:
+        return Texture.STONE.value
+
+    # Bottom of the water, and beaches
+    if height <= SEA_LEVEL + 1:
+        if biome == Biome.SWAMP.value:
+            if height > SEA_LEVEL and depth == 0:
+                return Texture.SWAMP_GRASS.value
+            return Texture.MUD.value
+        if height < SEA_LEVEL - 3 and noise2(x * 0.05, z * 0.05) > 0.2:
+            return Texture.GRAVEL.value
+        if biome == Biome.CANYON.value:
+            return Texture.RED_SAND.value
+        return Texture.SAND.value
+
+    if biome == Biome.DESERT.value:
+        return Texture.SAND.value
+
+    if biome == Biome.MOUNTAIN.value:
+        return get_mountain_ground(x, y, z, depth)
+
+    if depth > 0:
+        return Texture.MUD.value if biome == Biome.SWAMP.value else Texture.DIRT.value
+    if biome == Biome.SWAMP.value:
+        return Texture.SWAMP_GRASS.value
+    if biome == Biome.SAVANNA.value:
+        return Texture.DRY_GRASS.value
+    return Texture.GRASS.value
+
+
+@njit(cache=True)
+def get_canyon_layer(x: int, y: int, z: int, depth: int, height: int) -> int:
+    # The bottom of the canyon and the top of the plateau are covered by sand
+    if depth < 2 and (height < SEA_LEVEL + 10 or height > SEA_LEVEL + 44):
+        return Texture.RED_SAND.value
+
+    # The color only depends on the height, with small waves to look natural
+    layer = (y + int(3 * noise2(x * 0.012, z * 0.012))) // 2
+    color = hash3(layer, 7, 0) % 8
+    if color < 4:
+        return Texture.TERRACOTTA.value
+    if color < 6:
+        return Texture.RED_SAND.value
+    return Texture.LIGHT_TERRACOTTA.value if color == 6 else Texture.BROWN_TERRACOTTA.value
+
+
+@njit(cache=True)
+def get_mountain_ground(x: int, y: int, z: int, depth: int) -> int:
+    # Moves the limits up and down, else they would be perfectly flat
+    limit = y + 7 * noise2(x * 0.04, z * 0.04) + 5 * random3(x, y, z, 21)
+    if limit > SNOW_HEIGHT:
+        return Texture.SNOW.value
+    if limit > SEA_LEVEL + 40:
+        return Texture.STONE.value
+    if noise2(x * 0.03 + 60.5, z * 0.03) > 0.35:
+        return Texture.GRAVEL.value
+    if depth > 0:
+        return Texture.DIRT.value
+    return Texture.SNOWY_GRASS.value if limit > SEA_LEVEL + 30 else Texture.GRASS.value
+
+
+@njit(cache=True)
+def add_ores(voxels: ndarray, wx: int, wy: int, wz: int) -> None:
+    """
+    Adds veins of ore in the stone.
+
+    A vein is a random walk: it starts somewhere in its cell, then moves by 1 voxel at
+    each step, leaving some ore around its path. A vein can cross several chunks: each
+    one follows the whole path, but only changes its own voxels.
+    """
+    first_x, last_x = (wx - ORE_MARGIN) // ORE_CELL, (wx + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
+    first_y, last_y = (wy - ORE_MARGIN) // ORE_CELL, (wy + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
+    first_z, last_z = (wz - ORE_MARGIN) // ORE_CELL, (wz + CHUNK_SIZE + ORE_MARGIN) // ORE_CELL
+
+    for cx in range(first_x, last_x + 1):
+        for cy in range(max(first_y, 0), last_y + 1):
+            for cz in range(first_z, last_z + 1):
+                for ore in range(len(ORES)):
+                    voxel_id, max_y, chance, steps = ORES[ore]
+                    if cy * ORE_CELL >= max_y:
+                        continue
+                    if random3(cx, cy, cz, 22 + ore) < chance:
+                        add_vein(voxels, wx, wy, wz, cx, cy, cz, ore, voxel_id, steps)
+
+
+@njit(cache=True)
+def add_vein(
+    voxels: ndarray,
+    wx: int,
+    wy: int,
+    wz: int,
+    cx: int,
+    cy: int,
+    cz: int,
+    ore: int,
+    voxel_id: int,
+    steps: int,
+) -> None:
+    start = hash3(cx * 4 + ore, cy, cz)
+    start_x = cx * ORE_CELL + start % ORE_CELL
+    start_y = cy * ORE_CELL + (start >> 8) % ORE_CELL
+    start_z = cz * ORE_CELL + (start >> 16) % ORE_CELL
+
+    x, y, z = start_x, start_y, start_z
+    for step in range(steps):
+        lx, ly, lz = x - wx, y - wy, z - wz
+        if 0 <= lx < CHUNK_SIZE and 0 <= ly < CHUNK_SIZE and 0 <= lz < CHUNK_SIZE:
+            index = get_index(lx, ly, lz)
+            if voxels[index] == Texture.STONE.value:
+                voxels[index] = voxel_id
+
+        # Take a random direction, coming back when it's too far from the start
+        direction = hash3(start & 0xFFFF, step, ore + cy) % 6
+        side = 1 if direction & 1 else -1
+        if direction < 2:
+            x += side if abs(x + side - start_x) < ORE_MARGIN else -side
+        elif direction < 4:
+            y += side if abs(y + side - start_y) < ORE_MARGIN else -side
         else:
-            voxel_id = Texture.SAND.value
-
-    voxels[get_index(x, y, z)] = voxel_id
-
-    if wy < TerrainLevel.DIRT.value:
-        generate_tree(voxels, x, y, z, voxel_id, wx, wy, wz)
-
-
-@njit
-def is_in_cluster(wx: int, wy: int, wz: int) -> bool:
-    # The noise is smooth, so the voxels above the threshold are always grouped together
-    return (
-        noise3(wx * CLUSTER_FREQUENCY, wy * CLUSTER_FREQUENCY, wz * CLUSTER_FREQUENCY)
-        > CLUSTER_THRESHOLD
-    )
-
-
-@njit
-def generate_tree(
-    voxels: ndarray, x: int, y: int, z: int, voxel_id: int, wx: int, wy: int, wz: int
-):
-    if voxel_id != Texture.GRASS.value:
-        return None
-    if random3(wx, wy, wz, SALT_TREE) > TREE_PROBABILITY:
-        return None
-    if y + TREE_HEIGHT >= CHUNK_SIZE:
-        return None
-    if x - TREE_H_WIDTH < 0 or x + TREE_H_WIDTH >= CHUNK_SIZE:
-        return None
-    if z - TREE_H_WIDTH < 0 or z + TREE_H_WIDTH >= CHUNK_SIZE:
-        return None
-
-    # Determine biome based on world coordinates
-    biome_frequency = (
-        0.005  # Controls biome size: higher = smaller biomes, lower = larger biomes
-    )
-    biome_noise = noise2(wx * biome_frequency, wz * biome_frequency)
-
-    # Assign primary leaf type based on biome
-    if biome_noise < -0.33:
-        primary_leaf_type = Texture.SAKURA_LEAVES.value
-    elif biome_noise < 0.33:
-        primary_leaf_type = Texture.NORMAL_LEAVES.value
-    else:
-        primary_leaf_type = Texture.OAK_LEAVES.value
-
-    # Introduce mixing: 10% chance of Normal leaves in Sakura/Oak biomes
-    leaf_type = primary_leaf_type
-    if random3(wx, wy, wz, SALT_LEAF_TYPE) < 0.1:
-        leaf_type = Texture.NORMAL_LEAVES.value
-
-    # Generate dirt under the tree
-    voxels[get_index(x, y, z)] = Texture.DIRT.value
-
-    # Generate leaves
-    m = 0
-    for n, iy in enumerate(range(TREE_H_HEIGHT, TREE_HEIGHT - 1)):
-        k = iy % 2
-        rng = int(random3(wx, wy + iy, wz, SALT_LEAF_SHAPE) * 2)
-        for ix in range(-TREE_H_WIDTH + m, TREE_H_WIDTH - m * rng):
-            for iz in range(-TREE_H_WIDTH + m * rng, TREE_H_WIDTH - m):
-                if (ix + iz) % 4:
-                    voxels[get_index(x + ix + k, y + iy, z + iz + k)] = leaf_type
-        m += 1 if n > 0 else 3 if n > 1 else 0
-
-    # Generate tree trunk
-    for iy in range(1, TREE_HEIGHT - 2):
-        voxels[get_index(x, y + iy, z)] = Texture.WOOD.value
-
-    # Generate tree top
-    voxels[get_index(x, y + TREE_HEIGHT - 2, z)] = leaf_type
-
-    # Generate beehive
-    if random3(wx, wy, wz, SALT_BEEHIVE) < BEEHIVE_PROBABILITY:
-        voxels[get_index(x + 1, y + TREE_HEIGHT - 5, z)] = Texture.BEEHIVE.value
+            z += side if abs(z + side - start_z) < ORE_MARGIN else -side

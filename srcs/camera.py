@@ -16,6 +16,7 @@ from glm import (
 )
 from math import ceil, floor
 
+from objects.texturing import Texture, is_solid
 from settings import (
     GO_THROUGH,
     VERTICAL_FOV,
@@ -147,9 +148,14 @@ class Camera:
         for i in range(i_min, i_max + 1):
             for j in range(j_min, j_max + 1):
                 for k in range(k_min, k_max + 1):
-                    if self.world.voxel_handler.get_voxel_id(ivec3(i, j, k))[0] != 0:
+                    if is_solid(self.world.get_voxel(i, j, k)):
                         return False
         return True
+
+    def is_in_water(self, height: float) -> bool:
+        """Checks if the player is in the water, at the given height above its feet."""
+        x, y, z = self.position + dvec3(0, height, 0)
+        return self.world.get_voxel(floor(x), floor(y), floor(z)) == Texture.WATER.value
 
     def is_touching_voxel(self, voxel_position: ivec3) -> bool:
         """Checks if a voxel at this position would be inside of the player."""

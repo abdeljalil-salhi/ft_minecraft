@@ -17,6 +17,7 @@ from pygame import (
 from glm import cos, dvec3, length, normalize, sin, vec3
 from settings import (
     CHUNK_SIZE,
+    EYE_HEIGHT,
     FLY_MULTIPLIER,
     GO_THROUGH,
     GRAVITY,
@@ -24,8 +25,12 @@ from settings import (
     KEYBOARD_QWERTY,
     MAX_FALL_SPEED,
     MOUSE_SENSITIVITY,
+    PLAYER_HEIGHT,
     PLAYER_POSITION,
+    SINK_SPEED,
     SPRINT_MULTIPLIER,
+    SWIM_MULTIPLIER,
+    SWIM_UP_SPEED,
     WALK_SPEED,
     WORLD_HEIGHT,
 )
@@ -71,6 +76,8 @@ class Player(Camera):
         self.is_flying = False
         self.is_on_ground = False
         self.fall_speed = 0.0  # In voxels per second, negative when jumping
+        self.is_swimming = False  # The body is in the water
+        self.is_underwater = False  # The eyes are in the water
 
     def on_init(self) -> None:
         """
@@ -87,6 +94,8 @@ class Player(Camera):
         """
         self.keyboard_events()
         self.mouse_events()
+        self.is_swimming = self.is_in_water(PLAYER_HEIGHT * 0.4)
+        self.is_underwater = self.is_in_water(EYE_HEIGHT)
         super().update()
 
     def handle_mouse_events(self, event) -> None:
@@ -162,6 +171,9 @@ class Player(Camera):
         if self.is_flying:
             speed *= FLY_MULTIPLIER
 
+        elif self.is_swimming:
+            speed *= SWIM_MULTIPLIER
+
         movement = self.get_wanted_direction(key_state) * speed * delta_time
 
         if self.is_flying:
@@ -178,6 +190,10 @@ class Player(Camera):
             self.fall_speed = 0.0
             return
 
+        if self.is_swimming:
+            self.swim(movement, key_state[K_SPACE], delta_time)
+            return
+
         if key_state[K_SPACE] and self.is_on_ground:
             self.fall_speed = -JUMP_SPEED
 
@@ -191,6 +207,27 @@ class Player(Camera):
         self.is_on_ground = is_blocked_y and movement.y < 0
         if is_blocked_y:
             self.fall_speed = 0.0
+
+    def swim(self, movement: dvec3, is_going_up: bool, delta_time: float) -> None:
+        """
+        In the water, the player sinks slowly, and goes up when space is pressed.
+        Looking down while moving forward is enough to dive.
+        """
+        wanted_speed = -SWIM_UP_SPEED if is_going_up else SINK_SPEED
+        if length(movement) > 0 and not is_going_up:
+            wanted_speed -= self.forward.y * SWIM_UP_SPEED
+
+        # The water slows down the changes of speed, like when jumping into it
+        self.fall_speed += (wanted_speed - self.fall_speed) * min(6.0 * delta_time, 1.0)
+        movement.y = -self.fall_speed * delta_time
+
+        is_blocked = self.move(movement)
+        self.is_on_ground = is_blocked[1] and movement.y < 0
+        if is_blocked[1]:
+            self.fall_speed = 0.0
+        if is_going_up and (is_blocked[0] or is_blocked[2]):
+            # Against the shore: jump out of the water
+            self.fall_speed = -JUMP_SPEED
 
     def toggle_flying(self) -> None:
         self.is_flying = not self.is_flying

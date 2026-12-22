@@ -1,31 +1,34 @@
 #version 330 core
 
-layout (location = 0) in vec2 in_texture_coords; // UV coordinates for the quad
-layout (location = 1) in vec3 in_position;       // Vertex position (local)
+// Same format as the chunks (see chunk.vert), but only the position and face are used
+layout (location = 0) in uint packed_data;
 
 uniform mat4 matrix_projection;                 // Projection matrix (perspective)
 uniform mat4 matrix_view;                       // View matrix (camera)
-uniform int water_area;                         // Controls water size (scaling factor)
-uniform float water_line;                       // Vertical height of water surface
-uniform vec2 center;                            // Position of the player (rounded)
+uniform mat4 matrix_model;                      // Position of the chunk
 
 out vec2 uv;                                    // Pass texture coordinates to fragment shader
 
 void main(void)
 {
-    vec3 position = in_position;
+    vec3 position = vec3(
+        packed_data >> 26u,
+        (packed_data >> 20u) & 63u,
+        (packed_data >> 14u) & 63u
+    );
+    uint face_id = (packed_data >> 3u) & 7u;
 
-    // Scale and center the XZ coordinates to form a water plane
-    position.xz *= water_area;                  // Scale to match desired size
-    position.xz += center - 0.5 * water_area;   // Keep the water centered on the player
+    // One texture per voxel, along the 2 axes of the face
+    if (face_id < 2u)
+        uv = position.xz;
+    else if (face_id < 4u)
+        uv = position.zy;
+    else
+        uv = position.xy;
 
-    // Raise Y position to water height level
-    position.y += water_line;
+    // The surface is a bit lower than the ground next to it
+    if (face_id == 0u)
+        position.y -= 0.12;
 
-    // Scale UVs to tile the texture over the water plane
-    // `center` is a whole number of voxels, so the texture doesn't slide with the player
-    uv = in_texture_coords * water_area;
-
-    // Compute the final vertex position in clip space
-    gl_Position = matrix_projection * matrix_view * vec4(position, 1.0);
+    gl_Position = matrix_projection * matrix_view * matrix_model * vec4(position, 1.0);
 }

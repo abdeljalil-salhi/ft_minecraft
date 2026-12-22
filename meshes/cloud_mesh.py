@@ -61,10 +61,10 @@ class CloudMesh(BaseMesh):
         return self.build_mesh(cloud_data)
 
     @staticmethod
-    @njit
+    @njit(cache=True)
     def generate_clouds(cloud_data: ndarray, origin_x: int, origin_z: int) -> None:
         """
-        @staticmethod @njit
+        @staticmethod @njit(cache=True)
 
         Populate `cloud_data` array with 1s where clouds should be generated,
         using 2D noise to determine cloud coverage.
@@ -81,10 +81,10 @@ class CloudMesh(BaseMesh):
                 cloud_data[x + CLOUD_AREA * z] = 1  # Mark this block for cloud
 
     @staticmethod
-    @njit
+    @njit(cache=True)
     def build_mesh(cloud_data: ndarray) -> ndarray:
         """
-        @staticmethod @njit
+        @staticmethod @njit(cache=True)
 
         Converts `cloud_data` into a list of large flat quads (2D rectangles)
         to optimize rendering. Each quad is made of 2 triangles (6 vertices).

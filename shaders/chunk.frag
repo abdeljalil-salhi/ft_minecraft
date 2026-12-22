@@ -13,10 +13,12 @@ uniform sampler2D unit_no_texture;
 uniform sampler2DArray unit_texture_array;
 // Skybox color for fog effect
 uniform vec3 skybox_color;
-// Water line height for water effect
-uniform float water_line;
 // Distance where the chunks stop being loaded, hidden by the fog
 uniform float render_distance;
+// Set when the camera is under the water
+uniform bool is_underwater;
+uniform vec3 underwater_color;
+uniform float underwater_distance;
 
 // Flag to enable/disable texture mapping
 uniform bool textures_enabled;
@@ -25,7 +27,6 @@ uniform bool textures_enabled;
 in vec3 voxel_color;              // Color derived from voxel_id hashing
 in vec2 uv;                       // UV coordinates for sampling the texture
 in float shading;                 // Shading intensity based on face and AO
-in vec3 fragment_world_position;  // World position of the fragment
 
 // Interpolated values from the geometry shader
 flat in int voxel_id;  // Unique identifier for voxel type (used for hashing color)
@@ -41,7 +42,12 @@ void main()
     if (textures_enabled)
     {
         // Sample from the texture array using the voxel_id and face_uv
-        texture_color = texture(unit_texture_array, vec3(face_uv, voxel_id)).rgb;
+        vec4 texel = texture(unit_texture_array, vec3(face_uv, voxel_id));
+
+        // The empty parts of the plants
+        if (texel.a < 0.5)
+            discard;
+        texture_color = texel.rgb;
 
         // Apply gamma correction (sRGB to linear space)
         texture_color = pow(texture_color, gamma);
@@ -61,16 +67,20 @@ void main()
     // Apply final shading (includes directional and/or AO)
     texture_color *= shading;
 
-    // Apply water effect if fragment is below the water line
-    if (fragment_world_position.y < water_line)
-        texture_color *= vec3(0.0, 0.3, 1.0);
-
     // Apply fog effect based on distance from camera
     float fog_distance = gl_FragCoord.z / gl_FragCoord.w;
     // The power of 4 keeps the fog light nearby, and makes it thick only near the edge
     float fog = 1.0 - exp2(-7.0 * pow(fog_distance / render_distance, 4.0));
     // The sky color is in sRGB, it has to be linear like the texture color
     texture_color = mix(texture_color, pow(skybox_color, gamma), fog);
+
+    // Under the water: everything is blue, and disappears quickly with the distance
+    if (is_underwater)
+    {
+        float water_fog = 1.0 - exp2(-3.0 * fog_distance / underwater_distance);
+        texture_color *= vec3(0.4, 0.7, 1.0);
+        texture_color = mix(texture_color, pow(underwater_color, gamma), water_fog);
+    }
 
     // Convert back to sRGB space (linear to sRGB)
     texture_color = pow(texture_color, inv_gamma);

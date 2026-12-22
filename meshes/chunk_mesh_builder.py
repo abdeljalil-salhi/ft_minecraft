@@ -1,11 +1,29 @@
 from numba import njit
 from glm import vec3
-from numpy import empty, ndarray
+from numpy import array, empty, ndarray
 
+from objects.texturing import FIRST_NON_SOLID, FIRST_PLANT, Texture
 from settings import CHUNK_SIZE, CHUNK_VOLUME, PADDED_SIZE
 
+WATER = Texture.WATER.value
 
-@njit
+# For each side of a voxel: the direction of its neighbor, and its 4 corners in order
+WATER_NEIGHBORS = array(
+    [(0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, -1), (0, 0, 1)]
+)
+WATER_CORNERS = array(
+    [
+        [(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)],
+        [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)],
+        [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)],
+        [(0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)],
+        [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)],
+        [(0, 0, 1), (0, 1, 1), (1, 1, 1), (1, 0, 1)],
+    ]
+)
+
+
+@njit(cache=True)
 def get_ao(local_position: vec3, voxels: ndarray, plane: str) -> tuple:
     """
     Calculates the ambient occlusion (AO) values for a voxel based on its position.
@@ -63,7 +81,7 @@ def get_ao(local_position: vec3, voxels: ndarray, plane: str) -> tuple:
     return (a + b + c), (g + h + a), (e + f + g), (c + d + e)
 
 
-@njit
+@njit(cache=True)
 def pack_data(
     x: int, y: int, z: int, voxel_id: int, face_id: int, ao_id: int, flip_id: int
 ) -> tuple:
@@ -118,10 +136,10 @@ def pack_data(
     return packed_data
 
 
-@njit
+@njit(cache=True)
 def is_void(local_position: tuple, voxels: ndarray) -> bool:
     """
-    Checks if the voxel at the given position is empty (or "air")
+    Checks if we can see through the voxel at the given position (air, water, plant)
 
     Args:
         local_position (tuple): 3D position in the chunk, from -1 to CHUNK_SIZE:
@@ -129,15 +147,16 @@ def is_void(local_position: tuple, voxels: ndarray) -> bool:
         voxels (ndarray): Voxels of the chunk with their border (see `build_chunk_mesh`)
 
     Returns:
-        bool: True if the voxel is empty, False otherwise
+        bool: True if we can see through the voxel, False otherwise
     """
     x, y, z = local_position
 
     # + 1 because of the border
-    return voxels[y + 1, z + 1, x + 1] == 0
+    voxel_id = voxels[y + 1, z + 1, x + 1]
+    return voxel_id == 0 or voxel_id >= FIRST_NON_SOLID
 
 
-@njit
+@njit(cache=True)
 def add_data(vertex_data: ndarray, index: int, *vertices: tuple) -> int:
     """
     Adds vertex data to the vertex_data array
@@ -155,9 +174,47 @@ def add_data(vertex_data: ndarray, index: int, *vertices: tuple) -> int:
     return index
 
 
+@njit(cache=True)
+def add_water(
+    vertex_data: ndarray, index: int, x: int, y: int, z: int, voxels: ndarray
+) -> int:
+    """
+    Adds the faces of a water voxel that touch the air. The ones against the ground or
+    other water voxels are never visible.
+    """
+    for face_id in range(6):
+        dx, dy, dz = WATER_NEIGHBORS[face_id]
+        neighbor = voxels[y + dy + 1, z + dz + 1, x + dx + 1]
+        if neighbor != 0 and neighbor < FIRST_PLANT:
+            continue
+        for corner in (0, 1, 2, 0, 2, 3):
+            cx, cy, cz = WATER_CORNERS[face_id, corner]
+            vertex_data[index] = pack_data(x + cx, y + cy, z + cz, WATER, face_id, 3, 0)
+            index += 1
+    return index
+
+
+@njit(cache=True)
+def add_plant(
+    vertex_data: ndarray, index: int, x: int, y: int, z: int, voxel_id: int
+) -> int:
+    """
+    Adds a plant: 2 vertical squares crossing each other, along the diagonals of the
+    voxel. Each one is added twice, in opposite directions, to be visible from both sides.
+    """
+    for x0, z0, x1, z1 in ((0, 0, 1, 1), (1, 1, 0, 0), (1, 0, 0, 1), (0, 1, 1, 0)):
+        # face_id 6 is for plants: no shading
+        v0 = pack_data(x + x0, y, z + z0, voxel_id, 6, 3, 0)
+        v1 = pack_data(x + x0, y + 1, z + z0, voxel_id, 6, 3, 0)
+        v2 = pack_data(x + x1, y + 1, z + z1, voxel_id, 6, 3, 0)
+        v3 = pack_data(x + x1, y, z + z1, voxel_id, 6, 3, 0)
+        index = add_data(vertex_data, index, v0, v1, v2, v0, v2, v3)
+    return index
+
+
 # nogil: lets the other threads run during this function (it's called by the workers)
-@njit(nogil=True)
-def build_chunk_mesh(voxels: ndarray) -> ndarray:
+@njit(nogil=True, cache=True)
+def build_chunk_mesh(voxels: ndarray) -> tuple:
     """
     Builds vertex data for a chunk mesh.
 
@@ -170,7 +227,8 @@ def build_chunk_mesh(voxels: ndarray) -> ndarray:
                           needed to hide the faces and compute the AO between chunks
 
     Returns:
-        ndarray: vertex data for the chunk mesh
+        tuple: vertex data of the chunk, and vertex data of its water. The water is
+               separate because it's transparent: it has to be drawn after the rest
     """
     # Well, here; the maximum number of visible faces is 3,
     # and each face is built from 2 triangles with 3 vertices each,
@@ -178,6 +236,8 @@ def build_chunk_mesh(voxels: ndarray) -> ndarray:
     # Allocate a large enough buffer to hold the maximum number of vertices (overestimation)
     vertex_data = empty(CHUNK_VOLUME * 18, dtype="uint32")
     index = 0
+    water_data = empty(CHUNK_VOLUME * 18, dtype="uint32")
+    water_index = 0
 
     for x in range(CHUNK_SIZE):
         for y in range(CHUNK_SIZE):
@@ -185,6 +245,13 @@ def build_chunk_mesh(voxels: ndarray) -> ndarray:
                 voxel_id = voxels[y + 1, z + 1, x + 1]
                 if not voxel_id:
                     continue  # Skip empty voxels
+
+                if voxel_id == WATER:
+                    water_index = add_water(water_data, water_index, x, y, z, voxels)
+                    continue
+                if voxel_id >= FIRST_PLANT:
+                    index = add_plant(vertex_data, index, x, y, z, voxel_id)
+                    continue
 
                 # Check and add mesh data for each of the 6 faces
                 # If the neighboring voxel is void (air), the face is visible
@@ -283,5 +350,5 @@ def build_chunk_mesh(voxels: ndarray) -> ndarray:
                         index = add_data(vertex_data, index, v0, v2, v1, v0, v3, v2)
 
     # Return only the portion of the vertex data array that was filled
-    # copy() lets the big buffer be freed now, instead of when the mesh is uploaded
-    return vertex_data[:index].copy()
+    # copy() lets the big buffers be freed now, instead of when the mesh is uploaded
+    return vertex_data[:index].copy(), water_data[:water_index].copy()

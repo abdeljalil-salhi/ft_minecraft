@@ -1,4 +1,4 @@
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING
 from glm import dvec3
 from math import floor
@@ -6,6 +6,7 @@ from numpy import ndarray, ones
 
 from meshes.chunk_mesh_builder import build_chunk_mesh
 from objects.chunk import Chunk, build_voxels
+from objects.texturing import FIRST_PLANT, Texture
 from settings import (
     CHUNK_SIZE,
     MAX_JOBS,
@@ -69,6 +70,8 @@ class World:
         self.positions_to_load: list[tuple] = []  # Closest at the end
         self.positions_to_mesh: list[tuple] = []  # Closest at the start
 
+        self.visible_chunks: list[Chunk] = []  # Updated at each frame
+
         self.voxel_handler = VoxelHandler(self)
         self.load_spawn()
 
@@ -81,9 +84,9 @@ class World:
             if abs(x - self.center[0]) <= 2 and abs(z - self.center[1]) <= 2
         ]
         while any(p not in self.chunks or self.chunks[p].needs_mesh for p in spawn):
-            # Wait for a job to finish instead of looping at full speed
-            for job in list(self.voxel_jobs.values())[:1]:
-                job.result()
+            # Wait for a job to finish: looping at full speed would slow down the workers
+            jobs = [*self.voxel_jobs.values(), *(job for job, _ in self.mesh_jobs.values())]
+            wait(jobs, return_when=FIRST_COMPLETED)
             self.stream()
 
     def update(self) -> None:
@@ -144,7 +147,7 @@ class World:
             self.voxel_jobs[position] = self.workers.submit(build_voxels, position)
 
     def unload_chunk(self, position: tuple) -> None:
-        self.chunks.pop(position).mesh.release()
+        self.chunks.pop(position).release()
         # The jobs still running for this chunk are useless now
         for jobs in (self.voxel_jobs, self.mesh_jobs):
             jobs.pop(position, None)
@@ -194,7 +197,7 @@ class World:
             # meantime: it already has a more recent mesh
             chunk = self.chunks[position]
             if chunk.version == version:
-                chunk.mesh.upload(job.result())
+                chunk.upload(job.result())
                 uploads += 1
 
     def is_loaded(self, position: dvec3) -> bool:
@@ -271,11 +274,50 @@ class World:
             if chunk is None or chunk.voxels is None or chunk.needs_mesh:
                 continue
             chunk.version += 1
-            chunk.mesh.upload(build_chunk_mesh(self.get_padded_voxels(position)))
+            chunk.upload(build_chunk_mesh(self.get_padded_voxels(position)))
+
+    def get_voxel(self, x: int, y: int, z: int) -> int:
+        """Returns the voxel at a world position (0 if it's not loaded)."""
+        chunk = self.chunks.get((x // CHUNK_SIZE, y // CHUNK_SIZE, z // CHUNK_SIZE))
+        if chunk is None or chunk.voxels is None:
+            return 0
+        lx, ly, lz = x % CHUNK_SIZE, y % CHUNK_SIZE, z % CHUNK_SIZE
+        return int(chunk.voxels[lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly])
+
+    def remove_voxel(self, voxel_world_position: tuple) -> None:
+        """Digs a voxel, and updates what is around it."""
+        x, y, z = voxel_world_position
+
+        # The water next to the hole, or above, fills it
+        neighbors = ((x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1))
+        water = Texture.WATER.value
+        is_flooded = any(self.get_voxel(*n) == water for n in (*neighbors, (x, y + 1, z)))
+        self.set_voxel(voxel_world_position, water if is_flooded else 0)
+
+        # A plant can't stay without ground
+        if self.get_voxel(x, y + 1, z) >= FIRST_PLANT:
+            self.set_voxel((x, y + 1, z), 0)
 
     def render(self) -> None:
-        for chunk in self.chunks.values():
-            chunk.render()
+        self.visible_chunks = [
+            chunk
+            for chunk in self.chunks.values()
+            if (chunk.mesh.vao or chunk.water_mesh.vao) and chunk.is_on_frustum(chunk)
+        ]
+        # Closest first: the GPU skips the pixels hidden by what is already drawn
+        self.visible_chunks.sort(key=lambda chunk: self.distance(chunk.position))
+        for chunk in self.visible_chunks:
+            if chunk.mesh.vao:
+                chunk.render(chunk.mesh)
+
+    def render_water(self) -> None:
+        """
+        Must be called after `render`: the water is transparent. For the same reason,
+        the furthest chunks are drawn first.
+        """
+        for chunk in reversed(self.visible_chunks):
+            if chunk.water_mesh.vao:
+                chunk.render(chunk.water_mesh)
 
     def stop(self) -> None:
         """Stops the workers and closes the save, when the game is closed."""
