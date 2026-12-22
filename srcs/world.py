@@ -1,5 +1,6 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING
+from glm import dvec3
 from math import floor
 from numpy import ndarray, ones
 
@@ -195,6 +196,12 @@ class World:
             if chunk.version == version:
                 chunk.mesh.upload(job.result())
                 uploads += 1
+
+    def is_loaded(self, position: dvec3) -> bool:
+        """Checks if the voxels under and above the given position are generated."""
+        cx, cz = floor(position.x / CHUNK_SIZE), floor(position.z / CHUNK_SIZE)
+        chunks = [self.chunks.get((cx, cy, cz)) for cy in range(WORLD_HEIGHT)]
+        return all(chunk is not None and chunk.voxels is not None for chunk in chunks)
 
     def has_neighbors(self, position: tuple) -> bool:
         """Checks if the voxels of the chunk and of all the ones around are generated."""

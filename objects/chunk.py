@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING
-from glm import mat4, vec3, translate
+from glm import dvec3, mat4, vec3, translate
 from numpy import ndarray, zeros
 from numba import njit
 
@@ -25,7 +25,7 @@ class Chunk:
         self.needs_mesh = True  # False once a worker has been asked to build the mesh
         self.version = 0  # Changes at each modification, to detect outdated meshes
 
-        self.center = (vec3(self.position) + 0.5) * CHUNK_SIZE
+        self.center = (dvec3(self.position) + 0.5) * CHUNK_SIZE
         self.is_on_frustum = self.game.player.frustum.is_on_frustum
 
     def get_model_matrix(self) -> mat4:

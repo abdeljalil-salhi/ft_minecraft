@@ -12,6 +12,7 @@ from pygame import (
     KEYDOWN,
     OPENGL,
     QUIT,
+    K_f,
     K_h,
     K_t,
     K_1,
@@ -150,6 +151,8 @@ class Engine:
                 elif e.key == K_t:
                     self.textures_enabled = not self.textures_enabled
                     self.shader.chunk["textures_enabled"].value = self.textures_enabled
+                elif e.key == K_f:
+                    self.player.toggle_flying()
                 if e.key == K_1:
                     self.inventory.select_slot(0)
                 elif e.key == K_2:

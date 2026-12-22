@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 from pygame import (
     K_LSHIFT,
     K_RSHIFT,
+    K_SPACE,
     MOUSEBUTTONDOWN,
     K_z,
     K_w,
@@ -13,13 +14,20 @@ from pygame import (
     key,
     mouse,
 )
-from glm import vec3
+from glm import cos, dvec3, length, normalize, sin, vec3
 from settings import (
+    CHUNK_SIZE,
+    FLY_MULTIPLIER,
+    GO_THROUGH,
+    GRAVITY,
+    JUMP_SPEED,
     KEYBOARD_QWERTY,
+    MAX_FALL_SPEED,
     MOUSE_SENSITIVITY,
     PLAYER_POSITION,
-    PLAYER_SPEED,
-    WINDOW_RESOLUTION,
+    SPRINT_MULTIPLIER,
+    WALK_SPEED,
+    WORLD_HEIGHT,
 )
 
 from srcs.camera import Camera
@@ -60,12 +68,17 @@ class Player(Camera):
         self.window_x, self.window_y = game.get_window_resolution()
         super().__init__(position, yaw, pitch)
 
+        self.is_flying = False
+        self.is_on_ground = False
+        self.fall_speed = 0.0  # In voxels per second, negative when jumping
+
     def on_init(self) -> None:
         """
         Should be called once at the start of the game.
         Used to check for collision in Camera level.
         """
         self.world = self.game.scene.world
+        self.move_to_ground()
 
     def update(self) -> None:
         """
@@ -105,37 +118,89 @@ class Player(Camera):
         # Reset mouse position to center of screen for continuous input
         mouse.set_pos(self.window_x * 0.5, self.window_y * 0.5)
 
+    def get_wanted_direction(self, key_state) -> dvec3:
+        """
+        Direction asked by the player with the keyboard: a vector of length 1, or 0 if
+        no key is pressed. Going diagonally is not faster than going straight.
+        """
+        # (W or Z depending on layout) and S
+        forward = key_state[K_w if KEYBOARD_QWERTY else K_z] - key_state[K_s]
+        # D and (A or Q depending on layout)
+        right = key_state[K_d] - key_state[K_a if KEYBOARD_QWERTY else K_q]
+
+        if self.is_flying:
+            # Upward (E or space) and downward (Q or A depending on layout)
+            up = (key_state[K_e] or key_state[K_SPACE]) - key_state[
+                K_q if KEYBOARD_QWERTY else K_a
+            ]
+            direction = (
+                dvec3(self.forward) * forward
+                + dvec3(self.right) * right
+                + dvec3(0, up, 0)
+            )
+        else:
+            # Looking up or down must not change the walking speed: only use the yaw
+            direction = (
+                dvec3(cos(self.yaw), 0, sin(self.yaw)) * forward
+                + dvec3(self.right) * right
+            )
+
+        return normalize(direction) if length(direction) > 0 else direction
+
     def keyboard_events(self) -> None:
         """
         Handle keyboard input to move the player based on current key states.
-        Supports sprinting and different layouts (QWERTY/AZERTY).
+        Supports walking, sprinting, jumping, flying, and QWERTY/AZERTY layouts.
         """
+        # In seconds, limited to not make a huge move after a freeze
+        delta_time = min(self.game.delta_time * 0.001, 0.1)
         key_state = key.get_pressed()
 
-        # Sprinting when holding either shift key
-        speed_multiplier = 2.0 if key_state[K_LSHIFT] or key_state[K_RSHIFT] else 1.0
-        velocity = self.game.delta_time * PLAYER_SPEED * speed_multiplier
+        speed = WALK_SPEED
+        if key_state[K_LSHIFT] or key_state[K_RSHIFT]:
+            speed *= SPRINT_MULTIPLIER
+        if self.is_flying:
+            speed *= FLY_MULTIPLIER
 
-        # Forward movement (W or Z depending on layout)
-        if key_state[K_w if KEYBOARD_QWERTY else K_z]:
-            self.move_forward(velocity)
+        movement = self.get_wanted_direction(key_state) * speed * delta_time
 
-        # Backward movement (S)
-        if key_state[K_s]:
-            self.move_backward(velocity)
+        if self.is_flying:
+            self.move(movement)
+            return
 
-        # Right strafe (D)
-        if key_state[K_d]:
-            self.move_right(velocity)
+        # Without the ground's voxels, the player would fall through it
+        if not self.world.is_loaded(self.position):
+            return
 
-        # Left strafe (A or Q depending on layout)
-        if key_state[K_a if KEYBOARD_QWERTY else K_q]:
-            self.move_left(velocity)
+        # Never stay inside of a voxel: go up until there is enough space
+        if not self.is_position_valid(self.position) and not GO_THROUGH:
+            self.position.y += min(5.0 * delta_time, 1.0)
+            self.fall_speed = 0.0
+            return
 
-        # Upward movement (E)
-        if key_state[K_e]:
-            self.move_up(velocity)
+        if key_state[K_SPACE] and self.is_on_ground:
+            self.fall_speed = -JUMP_SPEED
 
-        # Downward movement (Q or A depending on layout)
-        if key_state[K_q if KEYBOARD_QWERTY else K_a]:
-            self.move_down(velocity)
+        # The speed changes during the frame: use its average, to always jump at the
+        # same height whatever the FPS
+        new_fall_speed = min(self.fall_speed + GRAVITY * delta_time, MAX_FALL_SPEED)
+        movement.y = -(self.fall_speed + new_fall_speed) / 2 * delta_time
+        self.fall_speed = new_fall_speed
+
+        is_blocked_y = self.move(movement)[1]
+        self.is_on_ground = is_blocked_y and movement.y < 0
+        if is_blocked_y:
+            self.fall_speed = 0.0
+
+    def toggle_flying(self) -> None:
+        self.is_flying = not self.is_flying
+        self.is_on_ground = False
+        self.fall_speed = 0.0
+
+    def move_to_ground(self) -> None:
+        """Puts the player on the highest voxel under or above its position."""
+        self.position.y = WORLD_HEIGHT * CHUNK_SIZE
+        while self.position.y > 0 and self.is_position_valid(self.position):
+            self.position.y -= 1
+        if not self.is_position_valid(self.position):
+            self.position.y += 1

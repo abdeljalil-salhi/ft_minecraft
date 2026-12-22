@@ -49,10 +49,19 @@ MAX_UPLOADS = 4  # Meshes sent to the GPU per frame (more = faster loading, less
 PLAYER_WIDTH = 0.6
 PLAYER_HEIGHT = 1.8
 PLAYER_DEPTH = 0.6
-PLAYER_SPEED = 0.02
 PLAYER_ROTATION_SPEED = 0.003
+
+# Speeds in voxels per second
+WALK_SPEED = 1.0  # From the subject. Minecraft's is 4.3
+SPRINT_MULTIPLIER = 2.0
+FLY_MULTIPLIER = 20.0
+JUMP_SPEED = 8.0  # High enough to jump a bit more than 1 voxel
+GRAVITY = 25.0  # Added to the falling speed each second
+MAX_FALL_SPEED = 50.0
+
+MAX_MOVE_STEP = 0.4  # Longer moves are split, to never go through a voxel
 PLAYER_POSITION = vec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
 
 MOUSE_SENSITIVITY = 0.002
 EYE_HEIGHT = 1.6
-COLLISION_OFFSET = 0.1
+COLLISION_MARGIN = 0.000001  # Touching a voxel is not being inside of it

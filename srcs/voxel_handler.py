@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from glm import floor, fract, ivec3, sign, vec3
+from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
 from settings import (
@@ -39,9 +39,9 @@ class VoxelHandler:
         self.new_voxel_id = self.inventory.get_selected_item()
 
     def ray_cast(self) -> bool:
-        eye_position = self.game.player.position + vec3(0, EYE_HEIGHT, 0)
+        eye_position = self.game.player.position + dvec3(0, EYE_HEIGHT, 0)
         x1, y1, z1 = eye_position
-        x2, y2, z2 = eye_position + self.game.player.forward * MAX_RAY_DISTANCE
+        x2, y2, z2 = eye_position + dvec3(self.game.player.forward) * MAX_RAY_DISTANCE
 
         # floor() and not a plain int conversion, which would round -0.5 up to 0
         current_voxel_position = ivec3(floor(eye_position))
@@ -109,6 +109,10 @@ class VoxelHandler:
 
             # No chunk means that the position is outside of the world
             if chunk is None or voxel_id or self.new_voxel_id == 0:
+                return
+
+            # The player can't be walled in by its own voxel
+            if self.game.player.is_touching_voxel(position):
                 return
 
             self.game.mixer.put_sound.play()

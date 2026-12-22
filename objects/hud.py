@@ -21,10 +21,12 @@ class HUD:
         player_pos = self.player.position
         textures_enabled = "on" if self.game.textures_enabled else "off"
         shading_mode = self.game.shading_mode
+        flying = "on" if self.player.is_flying else "off"
         go_through = "on" if GO_THROUGH else "off"
         return (
             f"FPS: {fps:.0f}\n"
             f"pos: {int(player_pos.x)}, {int(player_pos.y)}, {int(player_pos.z)}\n"
+            f"flying: {flying}\n"
             f"textures: {textures_enabled}\n"
             f"shading: {shading_mode}\n"
             f"go_through: {go_through}"
