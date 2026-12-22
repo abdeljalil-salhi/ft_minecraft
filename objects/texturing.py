@@ -64,5 +64,5 @@ CLOUD_HEIGHT = WORLD_HEIGHT * CHUNK_SIZE * 2
 # Cluster parameters
 CLUSTER_FREQUENCY = 0.05  # Frequency changes every 50 voxels (higher = more frequent)
 CLUSTER_THRESHOLD = (
-    0.8  # Threshold for placing a cluster; > 0.8 in [-1, 1] noise (higher = rarer)
+    0.765  # Threshold for placing a cluster, in [-1, 1] noise (higher = rarer)
 )

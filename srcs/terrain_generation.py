@@ -1,5 +1,4 @@
 from math import hypot
-from random import random
 from numba import njit
 from numpy import ndarray
 
@@ -14,8 +13,15 @@ from objects.texturing import (
     TerrainLevel,
     Texture,
 )
-from srcs.noise import noise2, noise3
+from srcs.noise import noise2, noise3, random3
 from settings import CENTER_XZ, CENTER_Y, CHUNK_AREA, CHUNK_SIZE
+
+# Salts for `random3`: one per decision, so they don't share the same random number
+SALT_SURFACE = 1
+SALT_TREE = 2
+SALT_LEAF_TYPE = 3
+SALT_LEAF_SHAPE = 4
+SALT_BEEHIVE = 5
 
 
 @njit
@@ -78,7 +84,7 @@ def set_voxel_id(
             else:
                 voxel_id = Texture.STONE.value
     else:
-        rng = int(7 * random())
+        rng = int(7 * random3(wx, wy, wz, SALT_SURFACE))
         ry = wy - rng
         if TerrainLevel.SNOW.value <= ry < world_height:
             voxel_id = Texture.SNOW.value
@@ -94,31 +100,25 @@ def set_voxel_id(
     voxels[get_index(x, y, z)] = voxel_id
 
     if wy < TerrainLevel.DIRT.value:
-        generate_tree(voxels, x, y, z, voxel_id, wx, wz)
+        generate_tree(voxels, x, y, z, voxel_id, wx, wy, wz)
 
 
 @njit
 def is_in_cluster(wx: int, wy: int, wz: int) -> bool:
-    # Check if this position is near a cluster center
-    for dx in range(-1, 2):
-        for dy in range(-1, 2):
-            for dz in range(-1, 2):
-                if abs(dx) + abs(dy) + abs(dz) <= 1:  # Adjacent voxels only
-                    noise_value = noise3(
-                        (wx + dx) * CLUSTER_FREQUENCY,
-                        (wy + dy) * CLUSTER_FREQUENCY,
-                        (wz + dz) * CLUSTER_FREQUENCY,
-                    )
-                    if noise_value > CLUSTER_THRESHOLD:
-                        return True
-    return False
+    # The noise is smooth, so the voxels above the threshold are always grouped together
+    return (
+        noise3(wx * CLUSTER_FREQUENCY, wy * CLUSTER_FREQUENCY, wz * CLUSTER_FREQUENCY)
+        > CLUSTER_THRESHOLD
+    )
 
 
 @njit
 def generate_tree(
-    voxels: ndarray, x: int, y: int, z: int, voxel_id: int, wx: int, wz: int
+    voxels: ndarray, x: int, y: int, z: int, voxel_id: int, wx: int, wy: int, wz: int
 ):
-    if voxel_id != Texture.GRASS.value or random() > TREE_PROBABILITY:
+    if voxel_id != Texture.GRASS.value:
+        return None
+    if random3(wx, wy, wz, SALT_TREE) > TREE_PROBABILITY:
         return None
     if y + TREE_HEIGHT >= CHUNK_SIZE:
         return None
@@ -143,7 +143,7 @@ def generate_tree(
 
     # Introduce mixing: 10% chance of Normal leaves in Sakura/Oak biomes
     leaf_type = primary_leaf_type
-    if random() < 0.1:
+    if random3(wx, wy, wz, SALT_LEAF_TYPE) < 0.1:
         leaf_type = Texture.NORMAL_LEAVES.value
 
     # Generate dirt under the tree
@@ -153,7 +153,7 @@ def generate_tree(
     m = 0
     for n, iy in enumerate(range(TREE_H_HEIGHT, TREE_HEIGHT - 1)):
         k = iy % 2
-        rng = int(random() * 2)
+        rng = int(random3(wx, wy + iy, wz, SALT_LEAF_SHAPE) * 2)
         for ix in range(-TREE_H_WIDTH + m, TREE_H_WIDTH - m * rng):
             for iz in range(-TREE_H_WIDTH + m * rng, TREE_H_WIDTH - m):
                 if (ix + iz) % 4:
@@ -168,5 +168,5 @@ def generate_tree(
     voxels[get_index(x, y + TREE_HEIGHT - 2, z)] = leaf_type
 
     # Generate beehive
-    if random() < BEEHIVE_PROBABILITY:
+    if random3(wx, wy, wz, SALT_BEEHIVE) < BEEHIVE_PROBABILITY:
         voxels[get_index(x + 1, y + TREE_HEIGHT - 5, z)] = Texture.BEEHIVE.value
