@@ -177,7 +177,7 @@ class Renderer:
         2. The chunks, in a texture instead of the screen. The normals (directions of the
            faces) and the depth are kept too, for the next step
         3. The SSAO: darkens the corners, by looking at the depth around each pixel
-        4. The sky, the clouds, the water: they are not affected by the SSAO
+        4. The sky, the clouds, the water, the rain: they are not affected by the SSAO
         5. Our own hand, over everything else
         6. A copy to the screen, then the HUD
     """
@@ -329,6 +329,8 @@ class Renderer:
         self.context.disable(CULL_FACE)
         scene.world.render_water()
         self.context.enable(CULL_FACE)
+        if not is_underwater:
+            scene.rain.render()
         scene.cracks.render()
         scene.voxel_marker.render()
         self.render_hand(scene)

@@ -30,7 +30,7 @@ EFFECTS = (
     *("swim", "splash", "swing", "hurt", "death"),
     *("zombie", "fuse", "explosion", "bow", "arrow", "portal", "click"),
     *("chest_open", "chest_close", "door", "pickup", "eat"),
-    *("cow", "pig", "sheep"),
+    *("cow", "pig", "sheep", "rain"),
 )
 
 MUSIC_VOLUME = 0.45
@@ -39,6 +39,7 @@ FADE_TIME = 5.0  # Seconds to go from a music to another
 BIOME_DELAY = 2.0  # Seconds in a biome before changing the music
 STEP_VOLUME = 0.2
 OTHERS_STEP_VOLUME = 0.5  # Before the effect of the distance
+RAIN_VOLUME = 0.4
 SWIM_VOLUME = 1.75  # Swimming is louder than walking
 HEARING_DISTANCE = 32.0  # The sounds further than that are silent
 
@@ -58,7 +59,7 @@ class Mixer:
             mixer.init()
             mixer.set_num_channels(32)
             # The first channels are only for the music, 1 per biome
-            mixer.set_reserved(len(Biome))
+            mixer.set_reserved(len(Biome) + 1)  # And 1 for the rain
 
             self.effects = {
                 name: mixer.Sound(f"assets/sounds/{name}.ogg") for name in EFFECTS
@@ -91,6 +92,7 @@ class Mixer:
             x, z = int(position.x // 1), int(position.z // 1)
             biome = Biome(get_column(self.game.network.seed, x, z)[1])
             is_underwater = self.game.player.is_underwater
+        self.update_rain()
         music_volume = MUSIC_VOLUME * self.game.options.music / 100
 
         # Don't change when only crossing a small part of a biome
@@ -119,6 +121,19 @@ class Mixer:
                 channel.set_volume(self.volumes[biome] * music_volume)
             elif self.volumes[biome] <= 0 and channel.get_busy():
                 channel.stop()
+
+    def update_rain(self) -> None:
+        volume = 0.0
+        if self.game.is_playing and not self.game.is_paused:
+            volume = self.game.scene.rain.volume * RAIN_VOLUME * self.game.options.effects / 100
+            if self.game.player.is_underwater:
+                volume *= 0.3
+        channel = mixer.Channel(len(Biome))
+        if volume > 0 and not channel.get_busy():
+            channel.play(self.effects["rain"], loops=-1)
+        elif volume <= 0 and channel.get_busy():
+            channel.stop()
+        channel.set_volume(volume)
 
     def load_music(self, biome: Biome) -> None:
         """Reading a long file takes time: done in another thread, to not freeze."""

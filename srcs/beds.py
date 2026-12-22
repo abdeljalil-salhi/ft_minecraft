@@ -63,6 +63,7 @@ class Beds:
             if self.sleep_time >= SLEEP_TIME:
                 self.sleep_time = 0.0
                 self.server.time = MORNING
+                self.server.weather.set(False)
         if not is_night(self.server.time):
             for player in players:
                 self.set_sleeping(player, False)

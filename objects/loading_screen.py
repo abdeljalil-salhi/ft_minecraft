@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Callable
 from pygame import Surface
 
 from srcs.network import ConnectionFailed, Network
+from srcs.weather import get_precipitations
 from srcs.world import GENERATED, GENERATING, MESHING, MISSING, READY
 
 if TYPE_CHECKING:
@@ -42,6 +43,8 @@ class LoadingScreen:
     def run(self) -> None:
         try:
             self.network = self.connect()
+            # Compiled now: it would freeze the game when the first rain starts
+            get_precipitations(self.network.seed, 0, 0, 1)
         except ConnectionFailed as error:
             self.error = str(error)
         except Exception as error:  # Shown in the menu, instead of waiting forever

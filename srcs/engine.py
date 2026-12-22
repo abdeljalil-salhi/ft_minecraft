@@ -306,6 +306,7 @@ class Engine:
                 case "state":
                     self.scene.entities.set_state(message)
                     self.scene.sky.receive_time(message["time"])
+                    self.scene.rain.is_bad = message["bad_weather"]
                 case "edits":
                     self.scene.world.set_voxels(message["voxels"])
                 case "event":

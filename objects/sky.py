@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from glm import clamp, mix, normalize, smoothstep, vec3
+from glm import clamp, dot, mix, normalize, smoothstep, vec3
 
 from objects.texturing import (
     CLOUD_COLOR,
@@ -45,6 +45,7 @@ class Sky:
 
     def __init__(self, game: "Engine") -> None:
         self.game = game
+        self.bad_weather = 0.0  # From 0 to 1, see objects/rain.py
         self.is_synchronized = False  # True after the first message of the server
         self.set_time(START_TIME)
 
@@ -95,12 +96,27 @@ class Sky:
         self.sky_light = mix(NIGHT_SKY_LIGHT, SKY_LIGHT, day)
         self.sky_light = mix(self.sky_light, SUNSET_SKY_LIGHT, self.sunset * 0.7)
 
+        self.add_clouds()
+
         self.sky_tint = get_tint(self.sky_light, SKY_LIGHT)
         self.sun_tint = get_tint(self.sun_light, SUN_LIGHT)
         self.water_tint = self.sky_tint * 0.6 + self.sun_tint * 0.4
         self.cloud_color = CLOUD_COLOR * self.sky_tint * mix(0.55, 1.0, day)
         self.cloud_color = mix(self.cloud_color, vec3(1, 0.72, 0.6), self.sunset * 0.6)
+        self.cloud_color *= 1 - 0.35 * self.bad_weather
         self.underwater_color = UNDERWATER_COLOR * self.sky_tint
+
+    def add_clouds(self) -> None:
+        """With a bad weather, the sky is gray and the sun gives less light."""
+        amount = 0.88 * self.bad_weather
+        brightness = dot(self.horizon, vec3(0.3, 0.6, 0.1))
+        gray = vec3(0.66, 0.71, 0.78) * brightness
+        self.horizon = mix(self.horizon, gray, amount)
+        self.zenith = mix(self.zenith, gray * 0.72, amount)
+        self.sunset *= 1 - amount
+        self.stars *= 1 - self.bad_weather
+        self.sun_light *= 1 - amount
+        self.sky_light *= 1 - 0.2 * self.bad_weather
 
     def set_nether_colors(self) -> None:
         """There is no sky there: nothing depends on the time."""
@@ -139,3 +155,4 @@ class Sky:
         shader.sky["sun_position"].write(self.sun)
         shader.sky["moon_position"].write(self.moon)
         shader.sky["stars"] = self.stars
+        shader.sky["clearness"] = max(1 - 1.2 * self.bad_weather, 0.0)

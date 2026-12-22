@@ -220,5 +220,8 @@ save("cow", voice(1.2, 125, 98, 2, 6), 0.5)
 save("sheep", voice(0.8, 330, 290, 22, 11), 0.35)
 oink = voice(0.18, 170, 240, 20, 40) + 0.8 * noise(0.18, 200, 1500)
 save("pig", np.concatenate((oink, np.zeros(2500), oink * 0.8)), 0.35)
+# A loop: this noise is made of whole waves, so its end continues with its start
+drops = np.abs(noise(5, 0.5, 9)) * 0.3 + 0.7
+save("rain", noise(5, 700, 7000) * drops + 0.35 * noise(5, 150, 900), 0.5)
 save("pickup", slide(0.09, 420, 980) * fade_out(0.09, 35), 0.4)
 save("click", slide(0.06, 900, 520) * fade_out(0.06, 70), 0.5)

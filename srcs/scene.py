@@ -5,6 +5,7 @@ from objects.hud import HUD
 from objects.clouds import Clouds
 from objects.cracks import Cracks
 from objects.entities import Entities
+from objects.rain import Rain
 from objects.sky import Sky
 from objects.voxel_marker import VoxelMarker
 from srcs.renderer import Renderer
@@ -41,6 +42,9 @@ class Scene:
         # Create cloud system (procedural sky clouds)
         self.clouds = Clouds(self.game)
 
+        # The rain and the snow, that also make the sky darker
+        self.rain = Rain(self.game)
+
         # The other players and the monsters
         self.entities = Entities(self.game)
 
@@ -55,6 +59,7 @@ class Scene:
         Update the game world and all its dynamic components.
         Called once every frame before rendering.
         """
+        self.rain.update()
         self.sky.update()  # The time passes
         self.world.update()  # Update world state (e.g., chunk loading, animations)
         self.voxel_marker.update()  # Update voxel marker position/visibility

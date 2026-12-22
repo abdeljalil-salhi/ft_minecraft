@@ -10,6 +10,7 @@ uniform vec3 zenith_color;    // Above us
 uniform vec3 sun_position;    // Directions
 uniform vec3 moon_position;
 uniform float stars;          // 0 = invisible, during the day
+uniform float clearness;      // 0 = nothing is visible behind the clouds of the rain
 
 #include horizon.glsl
 
@@ -79,17 +80,17 @@ void main()
     // The sun, and the light around it
     float sun = max(dot(direction, sun_position), 0.0);
     vec3 glow = mix(vec3(1.0, 0.85, 0.6), vec3(1.0, 0.5, 0.2), sunset);
-    color += glow * (0.35 * pow(sun, 60.0) + 0.3 * sunset * pow(sun, 8.0)) * above * smoothstep(-0.2, 0.0, sun_position.y);
+    color += glow * (0.35 * pow(sun, 60.0) + 0.3 * sunset * pow(sun, 8.0)) * above * clearness * smoothstep(-0.2, 0.0, sun_position.y);
     if (is_inside(get_position(direction, sun_position, 0.045)))
-        color = mix(color, mix(vec3(1.0, 0.98, 0.9), vec3(1.0, 0.86, 0.55), sunset), above);
+        color = mix(color, mix(vec3(1.0, 0.98, 0.9), vec3(1.0, 0.86, 0.55), sunset), above * clearness);
 
     // The moon has some darker pixels
     vec2 position = get_position(direction, moon_position, 0.04);
-    color += vec3(0.10, 0.13, 0.2) * pow(max(dot(direction, moon_position), 0.0), 90.0) * stars * above;
+    color += vec3(0.10, 0.13, 0.2) * pow(max(dot(direction, moon_position), 0.0), 90.0) * stars * above * clearness;
     if (is_inside(position))
     {
         float spot = hash(vec3(floor((position + 1.0) * 4.0), 3.0)) > 0.72 ? 0.8 : 1.0;
-        color = mix(color, vec3(0.86, 0.9, 0.98) * spot, above * max(stars, 0.25));
+        color = mix(color, vec3(0.86, 0.9, 0.98) * spot, above * clearness * max(stars, 0.25));
     }
 
     fragColor = vec4(color, 1.0);

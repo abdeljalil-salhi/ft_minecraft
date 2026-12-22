@@ -49,6 +49,12 @@ world. The zombies and the creepers come out at night, and the zombies burn in t
 except in the water or under a roof. The villagers are only outside during the day. The time
 doesn't exist in the Nether.
 
+## Weather
+
+From time to time, it rains during a few minutes. It snows in the mountains, and nothing falls in
+the deserts, the canyons and the savannas. The rain protects the zombies from the sun, and a
+night of sleep brings the good weather back.
+
 ## Light
 
 The caves and the houses are dark. A **torch** (1 coal and 1 stick give 4 of them) can be put

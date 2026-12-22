@@ -58,6 +58,7 @@ from srcs.tnt import TNT_FUSE, Tnt
 from srcs.torches import get_fallen, is_lit
 from srcs.villages import is_village_position
 from srcs.water import WaterFlow
+from srcs.weather import NOTHING, Weather, get_precipitation
 from srcs.web_map import WebMap
 from srcs.worlds import WorldFile
 
@@ -260,6 +261,7 @@ class GameServer:
         self.world = ServerWorld(file or WorldFile("world"))
         self.is_paused = False  # Only for a local server
         self.time = self.world.save.load_number("time", START_TIME) % 1
+        self.weather = Weather(self.world.save)
         self.players: dict[int, ServerPlayer] = {}
         self.monsters: dict[int, Monster] = {}
         self.arrows: dict[int, Arrow] = {}
@@ -317,6 +319,7 @@ class GameServer:
         # These ones are used later: compiling them then would freeze the world
         await asyncio.to_thread(is_village_position, self.world.seed, 0, 0)
         await asyncio.to_thread(get_column, self.world.seed, 0, 0)
+        await asyncio.to_thread(get_precipitation, self.world.seed, 0, 0)
         self.is_ready = True
 
     async def stop_if_unused(self) -> None:
@@ -452,7 +455,8 @@ class GameServer:
                 player.selected = int(read_number(message.get("selected")))
 
     def save_players(self) -> None:
-        """With the time of the day, and the items on the ground."""
+        """With the time of the day, the weather, and the items on the ground."""
+        self.weather.save(self.world.save)
         self.drops.save()
         self.world.save.save_number("time", self.time)
         for player in self.players.values():
@@ -751,6 +755,7 @@ class GameServer:
 
     def update(self, delta_time: float, now: float) -> None:
         self.time = (self.time + delta_time / DAY_LENGTH) % 1
+        self.weather.update(delta_time)
         if self.is_ready:
             self.update_monsters(delta_time, now)
             for arrow in list(self.arrows.values()):
@@ -965,6 +970,8 @@ class GameServer:
         x, y, z = (floor(axis) for axis in position)
         if get_sun_direction(self.time).y < BURNING_SUN_HEIGHT or is_nether(x):
             return False
+        if self.weather.is_bad and get_precipitation(self.world.seed, x, z) != NOTHING:
+            return False
         return all(
             self.world.get_voxel(x, height, z) == 0
             or is_plant(self.world.get_voxel(x, height, z))
@@ -1028,6 +1035,7 @@ class GameServer:
         return {
             "type": "state",
             "time": round(self.time, 6),
+            "bad_weather": self.weather.is_bad,
             "players": [
                 [p.id, p.name, p.health]
                 + [round(axis, 3) for axis in p.position]
