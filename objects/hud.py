@@ -6,7 +6,7 @@ from moderngl import Texture as Image
 from pygame import SRCALPHA, Rect, Surface, draw, image, transform
 
 from meshes.hud_item_mesh import HUDItemMesh
-from objects.icons import AIM, CUBE, HEART, ITEM_ICONS, PICKAXE, create_icon
+from objects.icons import AIM, CUBE, FOOD, FOOD_COLORS, HEART, ITEM_ICONS, PICKAXE, create_icon
 from objects.inventory import HOTBAR_SIZE
 from objects.items import ITEM_IDS, Item, get_key, get_name
 from objects.tools import can_harvest, get_needed_tool
@@ -89,6 +89,15 @@ class HUD:
         half_heart.blit(full_heart, (0, 0), half)
         # The index is the number of points
         self.hearts = [create_image(i) for i in (empty_heart, half_heart, full_heart)]
+        # Same thing for the food, that starts from the right
+        empty = {name: (52, 38, 30) for name in "hmdw"}
+        full_food = create_icon(FOOD, 3, FOOD_COLORS)
+        empty_food = create_icon(FOOD, 3, empty)
+        half_food = empty_food.copy()
+        middle = full_food.get_width() // 2
+        half = Rect(middle, 0, middle + 1, full_food.get_height())
+        half_food.blit(full_food, (middle, 0), half)
+        self.foods = [create_image(i) for i in (empty_food, half_food, full_food)]
         self.mode_images = {
             name: create_image(create_icon(icon, 3))
             for name, icon in (("Dig", PICKAXE), ("Place", CUBE), ("Aim", AIM))
@@ -248,20 +257,23 @@ class HUD:
             points = min(max(self.player.health - 2 * i, 0), 2)
             heart = self.hearts[points]
             self.render_image(left + i * (heart.width + 2), y, heart)
+            points = min(max(self.player.food - 2 * i, 0), 2)
+            food = self.foods[points]
+            self.render_image(left + width - (i + 1) * (food.width + 2), y, food)
 
         # What the left click does
         action = self.game.scene.world.voxel_handler.get_action()
         mode_image = self.mode_images.get(action)
         if mode_image is None:  # Eat, Pour: the image of the item itself
             mode_image = self.get_item_image(inventory.get_selected_item())
-        self.render_image(left + width - mode_image.width, y, mode_image)
+        # On the right of the slots
+        x, middle = left + width + 20, y - SLOT_SIZE / 2 - 14
+        self.render_image(x, middle - mode_image.height / 2, mode_image)
         text = action
         if action == "Aim":
             text = f"Arrows: {inventory.count(Item.ARROW.value)}"
         label = self.game.textures.get_text(text)
-        self.render_image(
-            left + width - mode_image.width - label.width - 8, y + 10, label
-        )
+        self.render_image(x + mode_image.width + 8, middle - label.height / 2, label)
 
         # The name appears when another voxel is selected
         voxel_id = inventory.get_selected_item()

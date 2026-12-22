@@ -35,6 +35,7 @@ SHIRT, CUFF = (32, 150, 160), (22, 112, 122)
 TROUSERS, SHOES = (58, 62, 140), (80, 80, 84)
 ROTTEN, OLD_SHIRT, OLD_TROUSERS = (92, 140, 78), (44, 120, 128), (62, 58, 116)
 GREEN, ROBE = (84, 176, 76), (120, 84, 58)
+BROWN, PINK, FLEECE = (92, 64, 46), (240, 166, 164), (232, 232, 228)
 
 TEXTURES = [
     # Player
@@ -87,6 +88,39 @@ TEXTURES = [
     # Explosions: 2 for the fire, 3 for the smoke
     *[noisy((250, 170, 50), 45) for _ in range(2)],
     *[noisy((96, 94, 92), 16) for _ in range(3)],
+    # Cow
+    with_rectangles(
+        noisy(BROWN),
+        (WHITE, 3, 0, 2, 5), (BLACK, 1, 3, 1, 1), (WHITE, 2, 3, 1, 1),
+        (WHITE, 5, 3, 1, 1), (BLACK, 6, 3, 1, 1),
+        ((214, 190, 176), 1, 5, 6, 3), ((120, 90, 84), 2, 6, 1, 1), ((120, 90, 84), 5, 6, 1, 1),
+    ),
+    with_rectangles(noisy(BROWN), ((226, 222, 210), 0, 0, 1, 2), ((226, 222, 210), 7, 0, 1, 2)),
+    with_rectangles(
+        noisy(BROWN), (WHITE, 1, 1, 2, 3), (WHITE, 5, 0, 3, 2), (WHITE, 4, 5, 3, 2)
+    ),
+    noisy(BROWN),
+    with_rectangles(noisy(BROWN), (WHITE, 0, 4, 8, 2), ((60, 50, 46), 0, 7, 8, 1)),
+    # Pig
+    with_rectangles(
+        noisy(PINK),
+        (BLACK, 0, 3, 1, 1), (WHITE, 1, 3, 1, 1), (WHITE, 6, 3, 1, 1), (BLACK, 7, 3, 1, 1),
+        ((236, 134, 138), 2, 4, 4, 3), ((150, 70, 76), 2, 5, 1, 1), ((150, 70, 76), 5, 5, 1, 1),
+    ),
+    noisy(PINK),
+    noisy(PINK),
+    noisy(PINK),
+    with_rectangles(noisy(PINK), ((150, 96, 92), 0, 7, 8, 1)),
+    # Sheep
+    with_rectangles(
+        noisy((214, 178, 150)),
+        (FLEECE, 0, 0, 8, 2), (BLACK, 0, 3, 1, 1), (WHITE, 1, 3, 1, 1),
+        (WHITE, 6, 3, 1, 1), (BLACK, 7, 3, 1, 1), ((236, 150, 150), 3, 6, 2, 1),
+    ),
+    noisy(FLEECE, 12),
+    noisy(FLEECE, 12),
+    noisy(FLEECE, 12),
+    with_rectangles(noisy((214, 178, 150)), (FLEECE, 0, 0, 8, 4)),
 ]
 
 result = Surface((SIZE, SIZE * len(TEXTURES)))

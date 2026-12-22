@@ -17,6 +17,15 @@ if TYPE_CHECKING:
     from srcs.world import World
 
 PLAYER, ZOMBIE, CREEPER, ARROW = 0, 1, 2, 3  # See `Kind` in srcs/monsters.py
+COW, PIG, SHEEP = 6, 7, 8
+# In pixels: (length of the legs, size of the body, size of the head, height of its center)
+ANIMALS = {
+    COW: (12, (18, 10, 12), (6, 8, 8), 20),
+    PIG: (6, (16, 8, 10), (8, 8, 8), 12),
+    SHEEP: (10, (16, 11, 11), (7, 6, 6), 20),
+}
+# What we hear sometimes
+VOICES = {ZOMBIE: "zombie", COW: "cow", PIG: "pig", SHEEP: "sheep"}
 TNT = 100  # Lit, before its explosion
 ITEM = 101  # On the ground
 
@@ -30,6 +39,11 @@ SWING_TIME = 0.3  # In seconds
 HURT_TIME = 0.35
 FUSE_SOUND_TIME = 1.4  # The sound is played again until the explosion
 ITEM_DISTANCE = 60.0  # What the players hold is not visible further than that
+
+EVENT_SOUNDS = (
+    *("swing", "hurt", "death", "eat", "explosion", "bow", "arrow"),
+    *("chest_open", "chest_close", "door"),
+)
 
 
 class Entity:
@@ -116,6 +130,16 @@ class Entity:
             matrix = scale(translate(matrix, vec3(*center)), vec3(*size))
             parts.append((matrix, self.kind * 5 + texture, red, self.light))
 
+        if self.kind in ANIMALS:
+            legs, body, head, head_height = ANIMALS[self.kind]
+            # The legs go a bit inside of the body
+            front, side = body[0] / 2 - 2.5, body[2] / 2 - 2.2
+            add(BODY, body, (0, legs, 0), (0, body[1] / 2 - 0.5, 0))
+            add(HEAD, head, (body[0] / 2 + head[0] / 2 - 2, head_height, 0), (0, 0, 0))
+            for x, z, way in ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)):
+                add(LEG, (4, legs, 4), (x * front, legs, z * side), (0, -legs / 2, 0), step * way)
+            return parts
+
         if self.kind == CREEPER:
             add(HEAD, (8, 8, 8), (0, 18, 0), (0, 4, 0))
             add(BODY, (4, 12, 8), (0, 6, 0), (0, 6, 0))
@@ -160,10 +184,10 @@ class Entities:
         present = set()
         previous_names = {name for name, _ in self.players}
         self.players = []
-        for id, name, health, x, y, z, yaw, pitch, item in message["players"]:
+        for id, name, health, x, y, z, yaw, pitch, item, food in message["players"]:
             self.players.append((name, health))
             if id == self.game.network.id:
-                self.game.player.health = health
+                self.game.player.health, self.game.player.food = health, food
                 continue
             present.add(id)
             entity = self.set_entity(id, PLAYER, dvec3(x, y, z), yaw)
@@ -209,7 +233,7 @@ class Entities:
         name, id = message["name"], message["id"]
         is_own = id == self.game.network.id
         position = None if is_own else dvec3(*message["position"])
-        if name in ("swing", "hurt", "death", "explosion", "bow", "arrow", "chest_open", "chest_close", "door"):
+        if name in EVENT_SOUNDS:
             self.game.mixer.play(name, position)
 
         if name == "explosion":
@@ -271,9 +295,12 @@ class Entities:
         if entity.is_exploding and not was_exploding:
             self.game.mixer.play("fuse", entity.position)
         entity.was_exploding = entity.is_exploding
-        # A growl every 7 seconds on average
-        if entity.kind == ZOMBIE and random() < delta_time / 7:
-            self.game.mixer.play("zombie", entity.position)
+        # A growl every 7 seconds on average, and less for the animals
+        if entity.kind in VOICES:
+            is_animal = entity.kind in ANIMALS
+            if random() < delta_time / (18 if is_animal else 7):
+                volume = 0.5 if is_animal else 1.0
+                self.game.mixer.play(VOICES[entity.kind], entity.position, volume)
 
     def get_target(self) -> Entity | None:
         """Returns the closest monster in front of the player, if no voxel hides it."""
@@ -287,9 +314,10 @@ class Entities:
                 continue
             # Go through the box: enter it on the 3 axes before leaving it on one
             enter, leave = 0.0, closest
-            for axis, size in ((0, 0.3), (1, 0.0), (2, 0.3)):
+            width, height = (0.55, 1.4) if entity.kind in ANIMALS else (0.3, 1.8)
+            for axis, size in ((0, width), (1, 0.0), (2, width)):
                 low = entity.position[axis] - size
-                high = entity.position[axis] + (1.8 if axis == 1 else size)
+                high = entity.position[axis] + (height if axis == 1 else size)
                 speed = direction[axis] if abs(direction[axis]) > 1e-9 else 1e-9
                 near, far = (low - origin[axis]) / speed, (high - origin[axis]) / speed
                 enter, leave = max(enter, min(near, far)), min(leave, max(near, far))

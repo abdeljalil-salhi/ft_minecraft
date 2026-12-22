@@ -9,7 +9,7 @@ from traceback import print_exc
 from glm import dvec3, length, normalize
 from numpy import ndarray
 
-from objects.items import Item, get_drops
+from objects.items import FOODS, Item, get_drops
 from objects.texturing import (
     DOOR,
     FURNACE,
@@ -40,7 +40,7 @@ from srcs.daytime import START_TIME, get_sun_direction, is_night
 from srcs.drops import Drops
 from srcs.furniture import get_other_half, toggle_door
 from srcs.garden import Garden
-from srcs.monsters import Kind, Monster
+from srcs.monsters import ANIMALS, Kind, Monster
 from srcs.nether import get_other_side, is_nether
 from srcs.protocol import (
     UPDATES_PER_SECOND,
@@ -65,6 +65,14 @@ MAX_EDITS = 64  # In a single message
 MAX_WAITING_BYTES = 50_000_000  # A client that doesn't read is disconnected
 
 MONSTERS_PER_PLAYER = 5
+ANIMALS_PER_PLAYER = 7
+# Where the animals live
+PASTURES = (
+    Texture.GRASS.value,
+    Texture.SWAMP_GRASS.value,
+    Texture.DRY_GRASS.value,
+    Texture.SNOWY_GRASS.value,
+)
 SPAWN_PERIOD = 3.0  # In seconds
 SPAWN_DISTANCES = (22.0, 42.0)
 DESPAWN_DISTANCE = 80.0
@@ -83,7 +91,17 @@ CREEPER_RADIUS = 2.6
 CREEPER_DAMAGE = 17
 MAX_TNT = 300  # Lit at the same time. The others stay simple voxels
 MAX_EXPLOSIONS = 3  # At each update, for the TNT
-BREAD_HEALTH = 6
+
+# Food, in points
+MAX_FOOD = 20
+HUNGER = 1 / 120  # Lost each second
+WALK_HUNGER = 1 / 300  # Lost for each voxel
+HEALING_HUNGER = 0.4  # Lost for each health point
+HEALING_FOOD = 12  # The player only heals with more than that
+STARVING_PERIOD = 4.0  # Seconds between the health points lost without any food
+STARVING_HEALTH = 2  # The hunger never kills
+MAX_TIRING_SPEED = 13.0  # In voxels per second
+
 PORTAL_TIME = 1.5  # Seconds in a portal before the teleportation
 
 FLOW_PERIOD = 0.25  # The water moves by 1 voxel each time
@@ -98,6 +116,9 @@ EXPLOSION_DROPS = 0.25  # Part of the voxels that are not lost in an explosion
 MONSTER_LOOT = {
     Kind.ZOMBIE: ((Item.ROTTEN_FLESH.value, 1, 2, 0.75), (Item.IRON.value, 1, 1, 0.08)),
     Kind.CREEPER: ((Item.GUNPOWDER.value, 1, 2, 0.8),),
+    Kind.COW: ((Item.RAW_BEEF.value, 1, 3, 1.0),),
+    Kind.PIG: ((Item.RAW_PORK.value, 1, 3, 1.0),),
+    Kind.SHEEP: ((Item.RAW_MUTTON.value, 1, 2, 1.0), (Texture.WOOL.value, 1, 2, 1.0)),
 }
 
 
@@ -174,6 +195,9 @@ class ServerPlayer:
         self.pitch = 0.0
         self.health = MAX_HEALTH
         self.last_hurt = 0.0
+        self.food = float(MAX_FOOD)
+        self.next_starving = 0.0  # Time when it will hurt again
+        self.last_position = None  # To know the distance since the last update
         self.portal_time = 0.0  # Seconds spent in a portal
         self.chest: tuple | None = None  # Position of the one that is open
         self.bed: tuple | None = None  # Where it comes back after dying
@@ -197,6 +221,7 @@ class ServerPlayer:
             "yaw": self.yaw,
             "pitch": self.pitch,
             "health": self.health,
+            "food": round(self.food, 2),
             "slots": self.slots,
             "selected": self.selected,
             "bed": self.bed,
@@ -210,6 +235,7 @@ class ServerPlayer:
         self.yaw = data.get("yaw", 0.0)
         self.pitch = data.get("pitch", 0.0)
         self.health = data.get("health", MAX_HEALTH)
+        self.food = data.get("food", MAX_FOOD)
         self.slots = data.get("slots")
         self.selected = data.get("selected", 0)
         self.bed = tuple(data["bed"]) if data.get("bed") else None
@@ -410,7 +436,7 @@ class GameServer:
             case "chest_close":
                 self.chests.close(player)
             case "eat":
-                player.health = min(player.health + BREAD_HEALTH, MAX_HEALTH)
+                self.eat(player, message.get("item"))
             case "pause":
                 self.is_paused = self.is_local and message.get("value") is True
             case "inventory":
@@ -554,6 +580,7 @@ class GameServer:
         monster.push = normalize(direction) * 9
         monster.fall_speed = -5.0
         monster.fuse = 0.0
+        monster.run_away(direction)
 
         if monster.health <= 0:
             self.kill(monster)
@@ -590,7 +617,8 @@ class GameServer:
             self.send_event("hurt", player.id, player.position)
             return
         self.send_event("death", player.id, player.position)
-        player.health = MAX_HEALTH
+        player.health, player.food = MAX_HEALTH, MAX_FOOD
+        player.last_position = None
         player.chest = None
         # It respawns far from here: the monsters must forget it immediately
         position = self.beds.get_respawn(player)
@@ -709,7 +737,8 @@ class GameServer:
             self.update_nature(now)
             for player in self.players.values():
                 self.update_portal(player, delta_time)
-        self.heal_players(now)
+        for player in list(self.players.values()):
+            self.update_food(player, delta_time, now)
         if now >= self.next_save:  # In case the server is killed
             self.next_save = now + SAVE_PERIOD
             self.save_players()
@@ -816,14 +845,20 @@ class GameServer:
         if now >= self.next_spawn:
             self.next_spawn = now + SPAWN_PERIOD
             for player in self.players.values():
-                around = sum(
-                    length(monster.position - player.position) < DESPAWN_DISTANCE
+                around = [
+                    monster.kind in ANIMALS
                     for monster in self.monsters.values()
-                )
-                if player.has_moved and around < MONSTERS_PER_PLAYER:
+                    if length(monster.position - player.position) < DESPAWN_DISTANCE
+                ]
+                if not player.has_moved:
+                    continue
+                if around.count(False) < MONSTERS_PER_PLAYER:
                     self.spawn_monster(player)
+                if around.count(True) < ANIMALS_PER_PLAYER:
+                    self.spawn_animals(player)
 
-    def spawn_monster(self, player: ServerPlayer) -> None:
+    def find_ground(self, player: ServerPlayer) -> tuple[dvec3, int] | None:
+        """Chooses a random place around a player. Returns it with the voxel under it."""
         angle, distance = uniform(0, 6.28), uniform(*SPAWN_DISTANCES)
         x = floor(player.position.x + cos(angle) * distance)
         z = floor(player.position.z + sin(angle) * distance)
@@ -842,11 +877,34 @@ class GameServer:
             y -= 1
             ground = self.world.get_voxel(x, y, z)
         if not is_solid(ground) or ground in LEAVES:
-            return
+            return None
         position = dvec3(x + 0.5, y + 1, z + 0.5)
         if is_in_cave and not self.is_underground(position):
-            return
+            return None
+        return position, ground
 
+    def spawn_animals(self, player: ServerPlayer) -> None:
+        """A small group of the same kind, on some grass."""
+        found = self.find_ground(player)
+        if found is None or found[1] not in PASTURES or self.is_underground(found[0]):
+            return
+        kind = choice(ANIMALS)
+        for _ in range(randint(2, 4)):
+            # The ground is not flat: they start a bit above it, and never inside of it
+            position = found[0] + dvec3(uniform(-2, 2), 0.1, uniform(-2, 2))
+            self.add_monster(kind, position)
+
+    def add_monster(self, kind: Kind, position: dvec3) -> None:
+        self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
+        self.next_id += 1
+
+    def spawn_monster(self, player: ServerPlayer) -> None:
+        found = self.find_ground(player)
+        if found is None:
+            return
+        position = found[0]
+        x, y, z = (floor(axis) for axis in position)
+        is_in_cave = self.is_underground(player.position)
         is_dark = is_in_cave or is_night(self.time) or is_nether(x)
         if is_village_position(self.world.seed, x, z) and not is_dark:
             kind = Kind.VILLAGER
@@ -854,13 +912,14 @@ class GameServer:
             kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
         else:
             return  # Nothing dangerous appears during the day
-        if kind != Kind.VILLAGER and is_lit(self.world, x, y + 1, z, SAFE_LIGHT):
+        if kind != Kind.VILLAGER and is_lit(self.world, x, y, z, SAFE_LIGHT):
             return
-        self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
-        self.next_id += 1
+        self.add_monster(kind, position)
 
     def is_kind_out(self, monster: Monster) -> bool:
-        """The villagers live during the day, and the others at night or where it's dark."""
+        """The villagers live during the day, and the monsters at night or where it's dark."""
+        if monster.kind in ANIMALS:
+            return True
         if is_nether(monster.position.x) or self.is_underground(monster.position):
             return True
         return is_night(self.time) != (monster.kind == Kind.VILLAGER)
@@ -892,15 +951,48 @@ class GameServer:
         else:
             self.send_event("hurt", monster.id, monster.position)
 
-    def heal_players(self, now: float) -> None:
-        for player in self.players.values():
-            if player.health < MAX_HEALTH and now - player.last_hurt > 4:
-                player.health += 1
-                player.last_hurt = now - 3  # 1 point per second
+    # ---------------------------------------------------------------- Food
+
+    def eat(self, player: ServerPlayer, item: int) -> None:
+        if type(item) is not int or item not in FOODS:
+            raise ValueError("not some food")
+        player.food = min(player.food + FOODS[item], MAX_FOOD)
+        self.send_event("eat", player.id, player.position)
+        if item == Item.ROTTEN_FLESH.value and random() < 0.5:
+            self.hurt_player(player, 2)
+
+    def update_food(self, player: ServerPlayer, delta_time: float, now: float) -> None:
+        """
+        A player is hungry with the time, and more when it moves. It then doesn't heal, and
+        finally loses some health.
+        """
+        distance = 0.0
+        if player.has_moved:
+            if player.last_position is not None:
+                distance = length(player.position - player.last_position)
+            player.last_position = dvec3(player.position)
+        # Flying or going through a portal is not tiring
+        if distance > MAX_TIRING_SPEED * delta_time:
+            distance = 0.0
+        player.food -= delta_time * HUNGER + distance * WALK_HUNGER
+        player.food = max(player.food, 0.0)
+
+        if player.food <= 0 and now >= player.next_starving:
+            player.next_starving = now + STARVING_PERIOD
+            if player.health > STARVING_HEALTH:
+                self.hurt_player(player, 1)
+        if (
+            player.health < MAX_HEALTH
+            and player.food >= HEALING_FOOD
+            and now - player.last_hurt > 4
+        ):
+            player.health += 1
+            player.food -= HEALING_HUNGER
+            player.last_hurt = now - 3  # 1 point per second
 
     def get_state(self) -> dict:
         """
-        Players: [id, name, health, x, y, z, yaw, pitch, item in the hand]
+        Players: [id, name, health, x, y, z, yaw, pitch, item in the hand, food]
         Monsters: [id, kind, x, y, z, yaw, is about to explode, is burning]
         Arrows: [id, x, y, z, yaw, pitch]
         TNT: [id, x, y, z, seconds before the explosion]
@@ -912,7 +1004,7 @@ class GameServer:
             "players": [
                 [p.id, p.name, p.health]
                 + [round(axis, 3) for axis in p.position]
-                + [round(p.yaw, 3), round(p.pitch, 3), p.get_item()]
+                + [round(p.yaw, 3), round(p.pitch, 3), p.get_item(), ceil(p.food)]
                 for p in self.players.values()
             ],
             "monsters": [

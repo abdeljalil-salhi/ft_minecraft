@@ -43,6 +43,8 @@ from srcs.physics import get_ground
 if TYPE_CHECKING:
     from srcs.engine import Engine
 
+SPRINT_FOOD = 5  # Needed to run
+
 
 class Player(Camera):
     """
@@ -77,6 +79,7 @@ class Player(Camera):
         self.is_underwater = False  # The eyes are in the water
 
         self.health = 20  # Decided by the server
+        self.food = 20
         self.step_distance = 0.0  # Since the last sound of a step
         self.hurt_time = 0.0  # Remaining time of the red screen
         self.is_waiting_ground = False  # See `respawn`
@@ -237,7 +240,9 @@ class Player(Camera):
             key_state = defaultdict(bool)
 
         speed = WALK_SPEED
-        if key_state[K_LSHIFT] or key_state[K_RSHIFT]:
+        # Too hungry to run
+        can_sprint = self.is_flying or self.food > SPRINT_FOOD
+        if (key_state[K_LSHIFT] or key_state[K_RSHIFT]) and can_sprint:
             speed *= SPRINT_MULTIPLIER
         if self.is_flying:
             speed *= FLY_MULTIPLIER

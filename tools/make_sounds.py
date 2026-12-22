@@ -202,5 +202,23 @@ knock = slide(0.25, 170, 90) * fade_out(0.25, 22) + 0.7 * noise(0.25, 150, 1200)
 save("chest_close", knock, 0.45)
 door = 0.35 * creak[: len(knock)] + 0.8 * knock
 save("door", door, 0.45)
+# Some small bites
+bites = noise(0.6, 900, 5000) * np.abs(np.sin(2 * np.pi * 5 * times(0.6))) ** 6
+save("eat", bites * np.minimum((0.6 - times(0.6)) / 0.1, 1), 0.4)
+
+
+def voice(seconds: float, start: float, end: float, tremble: float, speed: float):
+    """The cry of an animal: a note that trembles, louder in the middle."""
+    t = times(seconds)
+    note = start + (end - start) * t / seconds + tremble * np.sin(2 * np.pi * speed * t)
+    phase = 2 * np.pi * np.cumsum(note) / RATE
+    sound = sum(np.sin(i * phase) / i for i in range(1, 9))
+    return sound * np.sin(np.pi * t / seconds) ** 0.6
+
+
+save("cow", voice(1.2, 125, 98, 2, 6), 0.5)
+save("sheep", voice(0.8, 330, 290, 22, 11), 0.35)
+oink = voice(0.18, 170, 240, 20, 40) + 0.8 * noise(0.18, 200, 1500)
+save("pig", np.concatenate((oink, np.zeros(2500), oink * 0.8)), 0.35)
 save("pickup", slide(0.09, 420, 980) * fade_out(0.09, 35), 0.4)
 save("click", slide(0.06, 900, 520) * fade_out(0.06, 70), 0.5)

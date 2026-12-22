@@ -55,9 +55,28 @@ class Item(Enum):
     # Left by the monsters
     ROTTEN_FLESH = 328
     GUNPOWDER = 329
+    # From the animals
+    RAW_BEEF = 330
+    STEAK = 331
+    RAW_PORK = 332
+    COOKED_PORK = 333
+    RAW_MUTTON = 334
+    COOKED_MUTTON = 335
 
 
 ITEM_IDS = {item.value for item in Item}
+
+# How much each food fills the player, that has 20 points of food at most
+FOODS = {
+    Item.BREAD.value: 5,
+    Item.STEAK.value: 8,
+    Item.COOKED_PORK.value: 8,
+    Item.COOKED_MUTTON.value: 6,
+    Item.RAW_BEEF.value: 3,
+    Item.RAW_PORK.value: 3,
+    Item.RAW_MUTTON.value: 2,
+    Item.ROTTEN_FLESH.value: 2,  # And it can hurt
+}
 
 MAX_STACK = 64
 # One in each slot

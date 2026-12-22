@@ -29,7 +29,8 @@ EFFECTS = (
     *(name for names in STEPS.values() for name in names),
     *("swim", "splash", "swing", "hurt", "death"),
     *("zombie", "fuse", "explosion", "bow", "arrow", "portal", "click"),
-    *("chest_open", "chest_close", "door", "pickup"),
+    *("chest_open", "chest_close", "door", "pickup", "eat"),
+    *("cow", "pig", "sheep"),
 )
 
 MUSIC_VOLUME = 0.45

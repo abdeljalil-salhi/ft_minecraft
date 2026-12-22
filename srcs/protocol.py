@@ -10,7 +10,7 @@ Client -> server
     attack   id                        The player hit a monster
     shoot    yaw, pitch, power         An arrow. The power is between 0 and 1
     light    position                  Lights the TNT at this position
-    eat                                Some bread: gives health
+    eat      item                      Some food
     use      position                  Right click on a chest, a door, a bed...
     wake                               The player doesn't want to sleep anymore
     chest_click  slot, held, is_partial   A click on a slot, with what the cursor holds. If

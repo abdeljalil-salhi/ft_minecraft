@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 from glm import dvec3, floor, fract, ivec3, sign
 
 from objects.chunk import Chunk
-from objects.items import Item
+from objects.items import FOODS, Item
 from objects.shapes import is_ray_blocked
 from objects.texturing import (
     BED,
@@ -259,7 +259,7 @@ class VoxelHandler:
         match self.inventory.get_selected_item():
             case Item.BOW.value:
                 return "Aim"
-            case Item.BREAD.value:
+            case food if food in FOODS:
                 return "Eat"
             case Item.WATER_BUCKET.value:
                 return "Pour"
@@ -275,10 +275,10 @@ class VoxelHandler:
         item = self.inventory.get_selected_item()
         network = self.game.network
 
-        if item == Item.BREAD.value:
-            if self.game.player.health < 20:
+        if item in FOODS:
+            if self.game.player.food < 20:
                 self.inventory.use_selected_item()
-                network.send({"type": "eat"})
+                network.send({"type": "eat", "item": item})
             return True
 
         if item == Item.WATER_BUCKET.value and self.voxel_id:

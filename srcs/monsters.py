@@ -20,9 +20,24 @@ class Kind(Enum):
     CREEPER = 2
     ARROW = 3
     VILLAGER = 4  # Peaceful
+    # 5 is missing: in assets/entities.png, its place is used by the explosions
+    COW = 6
+    PIG = 7
+    SHEEP = 8
 
 
-SPEEDS = {Kind.ZOMBIE: 2.8, Kind.CREEPER: 3.0, Kind.VILLAGER: 2.6}
+ANIMALS = (Kind.COW, Kind.PIG, Kind.SHEEP)
+
+SPEEDS = {
+    Kind.ZOMBIE: 2.8,
+    Kind.CREEPER: 3.0,
+    Kind.VILLAGER: 2.6,
+    Kind.COW: 2.6,
+    Kind.PIG: 2.8,
+    Kind.SHEEP: 2.6,
+}
+HEALTH = {Kind.COW: 12, Kind.PIG: 12, Kind.SHEEP: 9}  # 20 for the others
+PANIC_TIME = 4.0  # In seconds, after a hit
 SIGHT = 18.0  # The monsters chase the players closer than that
 ATTACK_REACH = 1.6
 ZOMBIE_DAMAGE = 3
@@ -39,12 +54,14 @@ class Monster(Body):
     def __init__(
         self, server: "GameServer", id: int, kind: Kind, position: dvec3
     ) -> None:
-        super().__init__(position, 0.6, 1.8)
+        is_animal = kind in ANIMALS
+        super().__init__(position, *((0.8, 1.3) if is_animal else (0.6, 1.8)))
         self.server = server
         self.world = server.world
         self.id = id
         self.kind = kind
-        self.health = 20
+        self.health = HEALTH.get(kind, 20)
+        self.panic = 0.0  # The animals run away when they are hurt
         self.yaw = uniform(-3.14, 3.14)
         self.speed = 0.0
         self.fall_speed = 0.0
@@ -63,7 +80,11 @@ class Monster(Body):
     def update(self, delta_time: float) -> None:
         self.cooldown -= delta_time
         target = self.find_target()
-        if target:
+        if self.panic > 0:
+            self.panic -= delta_time
+            self.speed = SPEEDS[self.kind] * 1.7
+            self.yaw += uniform(-3, 3) * delta_time
+        elif target:
             self.chase(target, delta_time)
         else:
             self.fuse = 0.0
@@ -71,6 +92,13 @@ class Monster(Body):
         self.apply_physics(delta_time)
         if self.kind == Kind.ZOMBIE:
             self.update_burning(delta_time)
+
+    def run_away(self, direction: dvec3) -> None:
+        """Only the animals and the villagers do it, after a hit."""
+        if not self.is_hostile:
+            self.panic = PANIC_TIME
+            self.yaw = atan2(direction.z, direction.x)
+            self.next_decision = 0.0
 
     def update_burning(self, delta_time: float) -> None:
         self.next_burn -= delta_time

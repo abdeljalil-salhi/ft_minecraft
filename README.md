@@ -77,6 +77,13 @@ The arrows that missed can be taken back. An explosion leaves a quarter of the v
 `G` throws the selected item (Shift + `G` for the whole stack), and so does a click outside of
 the inventory.
 
+## Food
+
+The cows, the pigs and the sheep live on the grass. They give some meat, and the sheep give the
+wool for the beds. The food goes down with the time, and faster when moving. With more than 12
+points out of 20 the health comes back. With 5 or less it's not possible to run, and
+with 0 the health goes down, until 1 heart. The cooked meat is much better than the raw one.
+
 ## Items
 
 - **Bow**: hold the left click to pull the string, and release it to shoot. The longer,
@@ -85,7 +92,7 @@ the inventory.
   later. It also lights the TNT around it
 - **Buckets**: place a source of water, or take it back
 - **Seeds**: on grass or dirt, they grow into wheat. The saplings become trees
-- **Bread**: gives health
+- **Food**: bread, or meat from the animals. See below
 - **Chest** (8 planks): right click on it to open it. Shift + click moves a stack between the
   inventory and the chest. 2 chests next to each other, with the same direction, become a
   large one: 54 slots instead of 27. What a chest contains falls on the ground when

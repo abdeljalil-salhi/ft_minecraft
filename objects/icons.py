@@ -12,6 +12,18 @@ HEART = (
     "   #r#   ",
     "    #    ",
 )
+# How much we have eaten
+FOOD = (
+    "   ###   ",
+    "  #hmm#  ",
+    " #hmmmm# ",
+    " #mmmmd# ",
+    " #mmmdd# ",
+    "  #mdd## ",
+    "   ###ww#",
+    "      ## ",
+)
+FOOD_COLORS = {"h": (222, 160, 96), "m": (184, 112, 56), "d": (134, 74, 36)}
 # To dig
 PICKAXE = (
     "            ",
@@ -125,6 +137,34 @@ BUCKET = (
 METAL = {"h": (240, 240, 245), "m": (195, 198, 205), "d": (140, 143, 150)}
 WOOD = {"h": (170, 120, 70), "m": (134, 92, 48), "d": (96, 64, 32)}
 
+MEAT = (
+    "            ",
+    "    ####    ",
+    "  ##mmmm##  ",
+    " #hmmmmmmm# ",
+    " #hmwwmmmmm#",
+    "#hmmwwmmmmd#",
+    "#hmmmmmmmdm#",
+    "#mmmmmmhmmd#",
+    " #mdmmmmmd# ",
+    "  ##mmddd#  ",
+    "    ####    ",
+    "            ",
+)
+CHOP = (
+    "            ",
+    "   #####    ",
+    "  #hhmmm##  ",
+    " #hhmmmmmm# ",
+    " #hmmmmhmm# ",
+    " #mmmmmmmd# ",
+    " #mmhmmmdd# ",
+    "  #mmmmdd#  ",
+    "   ###dww#  ",
+    "      ##ww# ",
+    "        ### ",
+    "            ",
+)
 # The tools: h, m and d are the material, b and t the stick
 TOOL_SHAPES = {
     "PICKAXE": (
@@ -323,6 +363,30 @@ ITEM_ICONS = {
             "            ",
         ),
         {"h": (150, 150, 154), "m": (104, 104, 108), "d": (66, 66, 70)},
+    ),
+    "RAW_BEEF": (
+        MEAT,
+        {"h": (236, 110, 104), "m": (206, 62, 62), "d": (158, 38, 42)},
+    ),
+    "STEAK": (
+        MEAT,
+        {"h": (168, 104, 64), "m": (126, 70, 40), "d": (88, 46, 26)},
+    ),
+    "RAW_PORK": (
+        MEAT,
+        {"h": (255, 188, 184), "m": (240, 150, 150), "d": (208, 110, 114)},
+    ),
+    "COOKED_PORK": (
+        MEAT,
+        {"h": (236, 188, 130), "m": (206, 146, 88), "d": (160, 102, 56)},
+    ),
+    "RAW_MUTTON": (
+        CHOP,
+        {"h": (240, 122, 106), "m": (214, 78, 70), "d": (164, 48, 46)},
+    ),
+    "COOKED_MUTTON": (
+        CHOP,
+        {"h": (178, 112, 66), "m": (138, 80, 44), "d": (96, 54, 30)},
     ),
     "DOOR": (
         (
