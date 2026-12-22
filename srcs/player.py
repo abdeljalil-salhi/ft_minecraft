@@ -35,6 +35,7 @@ from settings import (
     WORLD_HEIGHT,
 )
 
+from objects.entities import SWING_TIME
 from srcs.camera import Camera
 
 if TYPE_CHECKING:
@@ -79,6 +80,10 @@ class Player(Camera):
         self.is_swimming = False  # The body is in the water
         self.is_underwater = False  # The eyes are in the water
 
+        self.health = 20  # Decided by the server
+        self.hurt_time = 0.0  # Remaining time of the red screen
+        self.is_waiting_ground = False  # See `respawn`
+
     def on_init(self) -> None:
         """
         Should be called once at the start of the game.
@@ -107,8 +112,15 @@ class Player(Camera):
         """
         if event.type == MOUSEBUTTONDOWN:
             voxel_handler = self.game.scene.world.voxel_handler
-            if event.button == 1:  # Left-click: place or remove voxel
-                voxel_handler.set_voxel()
+            if event.button == 1:  # Left-click: attack, place or remove voxel
+                entities = self.game.scene.entities
+                entities.swing = SWING_TIME
+                self.game.network.send({"type": "swing"})
+                target = entities.get_target()
+                if target:
+                    self.game.network.send({"type": "attack", "id": target.id})
+                else:
+                    voxel_handler.set_voxel()
             elif event.button == 3:  # Right-click: switch interaction mode
                 voxel_handler.switch_interaction_mode()
             elif event.button in (4, 5):  # Wheel: change the selected slot
@@ -167,6 +179,7 @@ class Player(Camera):
         """
         # In seconds, limited to not make a huge move after a freeze
         delta_time = min(self.game.delta_time * 0.001, 0.1)
+        self.hurt_time = max(self.hurt_time - delta_time, 0.0)
         key_state = key.get_pressed()
 
         speed = WALK_SPEED
@@ -187,6 +200,8 @@ class Player(Camera):
         # Without the ground's voxels, the player would fall through it
         if not self.world.is_loaded(self.position):
             return
+        if self.is_waiting_ground:
+            self.move_to_ground()
 
         # Never stay inside of a voxel: go up until there is enough space
         if not self.is_position_valid(self.position) and not GO_THROUGH:
@@ -238,8 +253,16 @@ class Player(Camera):
         self.is_on_ground = False
         self.fall_speed = 0.0
 
+    def respawn(self) -> None:
+        """After dying: goes back to the start, where the chunks may not be loaded yet."""
+        self.position = dvec3(PLAYER_POSITION)
+        self.is_flying = False
+        self.fall_speed = 0.0
+        self.is_waiting_ground = True
+
     def move_to_ground(self) -> None:
         """Puts the player on the highest voxel under or above its position."""
+        self.is_waiting_ground = False
         self.position.y = WORLD_HEIGHT * CHUNK_SIZE
         while self.position.y > 0 and self.is_position_valid(self.position):
             self.position.y -= 1

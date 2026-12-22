@@ -1,0 +1,415 @@
+import asyncio
+from collections import OrderedDict
+from math import cos, floor, sin
+from random import choice, uniform
+from time import monotonic
+
+from glm import dvec3, length, normalize
+from numpy import ndarray
+
+from objects.texturing import Texture, is_solid
+from settings import CHUNK_SIZE, SEED, WORLD_HEIGHT, WORLD_VERSION
+from srcs.monsters import Kind, Monster
+from srcs.protocol import (
+    UPDATES_PER_SECOND,
+    decode,
+    encode,
+    read_number,
+    read_position,
+)
+from srcs.save import Save
+
+MAX_PLAYERS = 16
+MAX_HEALTH = 20
+REACH = 12.0  # A bit more than MAX_RAY_DISTANCE: the player moves in the meantime
+PLAYER_DAMAGE = 6
+MAX_EDITS = 64  # In a single message
+MAX_WAITING_BYTES = 50_000_000  # A client that doesn't read is disconnected
+
+MONSTERS_PER_PLAYER = 5
+SPAWN_PERIOD = 3.0  # In seconds
+SPAWN_DISTANCES = (22.0, 42.0)
+DESPAWN_DISTANCE = 80.0
+
+MAX_LOADED_CHUNKS = 400
+
+
+class ServerWorld:
+    """
+    The voxels, as seen by the server. It only needs them around the monsters, so the
+    chunks are generated when a voxel is read, and the oldest ones are forgotten.
+    """
+
+    def __init__(self) -> None:
+        self.save = Save()
+        self.edits = self.save.load_edits()
+        self.chunks: OrderedDict[tuple, ndarray] = OrderedDict()
+
+    def get_chunk(self, position: tuple) -> ndarray:
+        from objects.voxels import build_voxels  # Slow to import (numba)
+
+        if position in self.chunks:
+            self.chunks.move_to_end(position)
+            return self.chunks[position]
+
+        voxels = build_voxels(position)
+        for index, voxel_id in self.edits.get(position, {}).items():
+            voxels[index] = voxel_id
+        self.chunks[position] = voxels
+        if len(self.chunks) > MAX_LOADED_CHUNKS:
+            self.chunks.popitem(last=False)
+        return voxels
+
+    def get_voxel(self, x: int, y: int, z: int) -> int:
+        position, index = self.locate(x, y, z)
+        if not 0 <= position[1] < WORLD_HEIGHT:
+            return 0
+        return int(self.get_chunk(position)[index])
+
+    def set_voxel(self, x: int, y: int, z: int, voxel_id: int) -> None:
+        position, index = self.locate(x, y, z)
+        self.edits.setdefault(position, {})[index] = voxel_id
+        self.save.save_edit(position, index, voxel_id)
+        if position in self.chunks:
+            self.chunks[position][index] = voxel_id
+
+    @staticmethod
+    def locate(x: int, y: int, z: int) -> tuple[tuple, int]:
+        """Returns the position of the chunk, and the index of the voxel in it."""
+        lx, ly, lz = x % CHUNK_SIZE, y % CHUNK_SIZE, z % CHUNK_SIZE
+        index = lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly
+        return (x // CHUNK_SIZE, y // CHUNK_SIZE, z // CHUNK_SIZE), index
+
+
+class ServerPlayer:
+    def __init__(self, id: int, name: str, writer: asyncio.StreamWriter) -> None:
+        self.id = id
+        self.name = name
+        self.writer = writer
+        self.position = dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
+        self.has_moved = False  # The position is unknown until the first "move"
+        self.yaw = 0.0
+        self.pitch = 0.0
+        self.health = MAX_HEALTH
+        self.last_hurt = 0.0
+
+
+class GameServer:
+    """
+    Keeps everything that must be the same for all the players: the edits, the players
+    and the monsters. The terrain is not sent: the clients generate it from the seed.
+
+    Everything runs in a single thread, with asyncio: no function is interrupted in the
+    middle, except where there is an `await`.
+    """
+
+    def __init__(self, is_local: bool = False) -> None:
+        self.is_local = is_local  # Stops when the last player leaves
+        self.world = ServerWorld()
+        self.players: dict[int, ServerPlayer] = {}
+        self.monsters: dict[int, Monster] = {}
+        self.next_id = 1
+        self.next_spawn = 0.0
+        self.is_ready = False  # True when the generation is compiled
+        self.stopped = asyncio.Event()
+
+    async def run(self, host: str, port: int) -> None:
+        listener = await asyncio.start_server(self.handle_client, host, port)
+        port = listener.sockets[0].getsockname()[1]
+        print(f"Server listening on port {port}", flush=True)
+
+        tasks = [asyncio.create_task(self.prepare()), asyncio.create_task(self.loop())]
+        if self.is_local:
+            tasks.append(asyncio.create_task(self.stop_if_unused()))
+        try:
+            await self.stopped.wait()
+        finally:
+            for task in tasks:
+                task.cancel()
+            listener.close()
+            self.world.save.close()
+
+    async def prepare(self) -> None:
+        """Compiles the generation in another thread, to answer the clients meanwhile."""
+        await asyncio.to_thread(self.world.get_chunk, (0, 0, 0))
+        self.is_ready = True
+
+    async def stop_if_unused(self) -> None:
+        """If the game crashed before joining, a local server must not stay forever."""
+        await asyncio.sleep(120)
+        if not self.players:
+            self.stopped.set()
+
+    # ---------------------------------------------------------------- Clients
+
+    async def handle_client(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Runs during the whole connection of a client."""
+        player = None
+        try:
+            line = await asyncio.wait_for(reader.readline(), timeout=10)
+            player = self.accept(decode(line), writer)
+            while player:
+                line = await reader.readline()
+                if not line:
+                    break
+                self.handle_message(player, decode(line))
+        except (OSError, ValueError, asyncio.TimeoutError):
+            pass  # Disconnected, or doesn't respect the protocol: same consequence
+        finally:
+            if player:
+                self.players.pop(player.id, None)
+                print(f"{player.name} left", flush=True)
+                if self.is_local and not self.players:
+                    self.stopped.set()
+            writer.close()
+
+    def accept(
+        self, message: dict, writer: asyncio.StreamWriter
+    ) -> ServerPlayer | None:
+        if message["type"] != "hello":
+            raise ValueError("hello expected")
+
+        reason = None
+        if (message.get("seed"), message.get("version")) != (SEED, WORLD_VERSION):
+            reason = (
+                f"The server has another world. Set SEED = {SEED} in settings.py, "
+                f"and use the same version of the game (world version {WORLD_VERSION})."
+            )
+        elif len(self.players) >= MAX_PLAYERS:
+            reason = "The server is full."
+        if reason:
+            writer.write(encode({"type": "refused", "reason": reason}))
+            return None
+
+        name = "".join(c for c in str(message.get("name")) if c.isprintable())
+        name = name.strip()[:16] or "Player"
+        player = ServerPlayer(self.next_id, name, writer)
+        self.next_id += 1
+
+        edits = [
+            [*position, index, voxel_id]
+            for position, chunk in self.world.edits.items()
+            for index, voxel_id in chunk.items()
+        ]
+        writer.write(encode({"type": "welcome", "id": player.id, "edits": edits}))
+        self.players[player.id] = player
+        print(f"{name} joined ({len(self.players)} players)", flush=True)
+        return player
+
+    def handle_message(self, player: ServerPlayer, message: dict) -> None:
+        """Raises a ValueError if the message is invalid."""
+        match message["type"]:
+            case "move":
+                player.position = dvec3(*read_position(message.get("position")))
+                player.yaw = read_number(message.get("yaw"))
+                player.pitch = read_number(message.get("pitch"))
+                player.has_moved = True
+            case "edits":
+                self.edit_voxels(message.get("voxels"), player)
+            case "swing":
+                self.send_event("swing", player.id, player.position, player)
+            case "attack":
+                self.attack(player, message.get("id"))
+
+    def send(self, player: ServerPlayer, message: bytes) -> None:
+        if player.writer.is_closing():
+            return
+        if player.writer.transport.get_write_buffer_size() > MAX_WAITING_BYTES:
+            player.writer.transport.abort()
+            return
+        player.writer.write(message)
+
+    def broadcast(self, message: dict, ignored: ServerPlayer = None) -> None:
+        data = encode(message)
+        for player in self.players.values():
+            if player is not ignored:
+                self.send(player, data)
+
+    def send_event(
+        self, name: str, id: int, position: dvec3, ignored: ServerPlayer = None
+    ) -> None:
+        position = [round(axis, 2) for axis in position]
+        self.broadcast(
+            {"type": "event", "name": name, "id": id, "position": position}, ignored
+        )
+
+    # ---------------------------------------------------------------- Voxels
+
+    def edit_voxels(self, voxels: list, player: ServerPlayer = None) -> None:
+        """
+        Changes voxels, and tells everyone. The player who did it is told too: if 2 players
+        change the same voxel together, all of them end with the same result.
+        """
+        if not isinstance(voxels, list) or (player and len(voxels) > MAX_EDITS):
+            raise ValueError("invalid edits")
+
+        accepted = []
+        for voxel in voxels:
+            if not isinstance(voxel, list) or len(voxel) != 4:
+                raise ValueError("invalid voxel")
+            x, y, z, voxel_id = (int(read_number(value)) for value in voxel)
+            if voxel_id not in range(len(Texture) + 1):
+                raise ValueError("unknown voxel")
+            if not 0 <= y < WORLD_HEIGHT * CHUNK_SIZE:
+                continue
+            if player and length(dvec3(x, y, z) - player.position) > REACH:
+                continue
+            self.world.set_voxel(x, y, z, voxel_id)
+            accepted.append([x, y, z, voxel_id])
+        if accepted:
+            self.broadcast({"type": "edits", "voxels": accepted})
+
+    # ---------------------------------------------------------------- Fights
+
+    def attack(self, player: ServerPlayer, id: int) -> None:
+        monster = self.monsters.get(id) if isinstance(id, int) else None
+        if monster is None or length(monster.position - player.position) > REACH:
+            return
+        monster.health -= PLAYER_DAMAGE
+
+        # Push it away
+        direction = monster.position - player.position + dvec3(0.001, 0, 0)
+        direction.y = 0
+        monster.push = normalize(direction) * 9
+        monster.fall_speed = -5.0
+        monster.fuse = 0.0
+
+        if monster.health <= 0:
+            del self.monsters[monster.id]
+            self.send_event("death", monster.id, monster.position)
+        else:
+            self.send_event("hurt", monster.id, monster.position)
+
+    def hurt_player(self, player: ServerPlayer, damage: int) -> None:
+        player.health -= damage
+        player.last_hurt = monotonic()
+        if player.health > 0:
+            self.send_event("hurt", player.id, player.position)
+            return
+        self.send_event("death", player.id, player.position)
+        self.send(player, encode({"type": "respawn"}))
+        player.health = MAX_HEALTH
+        # It respawns far from here: the monsters must forget it immediately
+        player.position = dvec3(0, WORLD_HEIGHT * CHUNK_SIZE, 0)
+        player.has_moved = False
+
+    def explode(self, monster: Monster) -> None:
+        self.monsters.pop(monster.id, None)
+        self.send_event("explosion", monster.id, monster.position)
+
+        center = monster.position + dvec3(0, 0.5, 0)
+        x, y, z = (floor(axis) for axis in center)
+        radius = 2.6
+        voxels = [
+            [x + dx, y + dy, z + dz, 0]
+            for dx in range(-3, 4)
+            for dy in range(-3, 4)
+            for dz in range(-3, 4)
+            if length(dvec3(dx, dy, dz)) < radius
+            # Keep a floor, and the water
+            and y + dy > 1
+            and self.world.get_voxel(x + dx, y + dy, z + dz)
+            not in (0, Texture.WATER.value)
+        ]
+        if voxels:
+            self.edit_voxels(voxels)
+        for player in list(self.players.values()):
+            distance = length(player.position - monster.position)
+            if distance < 5:
+                self.hurt_player(player, int(16 * (1 - distance / 5)) + 1)
+
+    # ---------------------------------------------------------------- Loop
+
+    async def loop(self) -> None:
+        """Updates the monsters and sends the state of the world, 20 times per second."""
+        period = 1 / UPDATES_PER_SECOND
+        last = monotonic()
+        while True:
+            await asyncio.sleep(max(last + period - monotonic(), 0.001))
+            now = monotonic()
+            delta_time, last = min(now - last, 0.1), now
+            if not self.players:
+                self.monsters.clear()
+                continue
+            if self.is_ready:
+                self.update_monsters(delta_time, now)
+            self.heal_players(now)
+            self.broadcast(self.get_state())
+
+    def update_monsters(self, delta_time: float, now: float) -> None:
+        for monster in list(self.monsters.values()):
+            distance = min(
+                (length(p.position - monster.position) for p in self.players.values()),
+                default=DESPAWN_DISTANCE + 1,
+            )
+            if distance > DESPAWN_DISTANCE:
+                self.monsters.pop(monster.id, None)
+            elif monster.id in self.monsters:
+                monster.update(delta_time)
+
+        if now >= self.next_spawn:
+            self.next_spawn = now + SPAWN_PERIOD
+            for player in self.players.values():
+                around = sum(
+                    length(monster.position - player.position) < DESPAWN_DISTANCE
+                    for monster in self.monsters.values()
+                )
+                if player.has_moved and around < MONSTERS_PER_PLAYER:
+                    self.spawn_monster(player)
+
+    def spawn_monster(self, player: ServerPlayer) -> None:
+        angle, distance = uniform(0, 6.28), uniform(*SPAWN_DISTANCES)
+        x = floor(player.position.x + cos(angle) * distance)
+        z = floor(player.position.z + sin(angle) * distance)
+
+        # On the highest voxel, but not in the water or on a tree
+        y = WORLD_HEIGHT * CHUNK_SIZE - 1
+        while y > 0 and self.world.get_voxel(x, y, z) == 0:
+            y -= 1
+        ground = self.world.get_voxel(x, y, z)
+        if ground > Texture.WATER.value:  # A small plant
+            y -= 1
+            ground = self.world.get_voxel(x, y, z)
+        leaves = (
+            Texture.NORMAL_LEAVES.value,
+            Texture.OAK_LEAVES.value,
+            Texture.SAKURA_LEAVES.value,
+            Texture.DARK_LEAVES.value,
+            Texture.BIRCH_LEAVES.value,
+        )
+        if not is_solid(ground) or ground in leaves:
+            return
+
+        kind = choice((Kind.ZOMBIE, Kind.ZOMBIE, Kind.CREEPER))
+        position = dvec3(x + 0.5, y + 1, z + 0.5)
+        self.monsters[self.next_id] = Monster(self, self.next_id, kind, position)
+        self.next_id += 1
+
+    def heal_players(self, now: float) -> None:
+        for player in self.players.values():
+            if player.health < MAX_HEALTH and now - player.last_hurt > 4:
+                player.health += 1
+                player.last_hurt = now - 3  # 1 point per second
+
+    def get_state(self) -> dict:
+        """
+        Players: [id, name, health, x, y, z, yaw, pitch]
+        Monsters: [id, kind, x, y, z, yaw, is about to explode]
+        """
+        return {
+            "type": "state",
+            "players": [
+                [p.id, p.name, p.health]
+                + [round(axis, 3) for axis in p.position]
+                + [round(p.yaw, 3), round(p.pitch, 3)]
+                for p in self.players.values()
+            ],
+            "monsters": [
+                [m.id, m.kind.value]
+                + [round(axis, 3) for axis in m.position]
+                + [round(m.yaw, 3), m.fuse > 0]
+                for m in self.monsters.values()
+            ],
+        }

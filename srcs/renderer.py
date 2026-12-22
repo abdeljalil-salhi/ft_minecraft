@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 # Texture units (0 to 3 are used by srcs/textures.py)
 SHADOW_UNITS = (4, 5)
 COLOR_UNIT, NORMAL_UNIT, DEPTH_UNIT, SSAO_UNIT = 6, 7, 8, 9
+ENTITY_UNIT = 10
 
 # How far behind the player the sun is when drawing the shadows
 SUN_DISTANCE = 300.0
@@ -151,6 +152,7 @@ class Renderer:
         self.ssao_vao = self.create_screen_vao(self.shader.ssao, corners)
         self.ssao_blur_vao = self.create_screen_vao(self.shader.ssao_blur, corners)
 
+        game.textures.entities.use(location=ENTITY_UNIT)
         self.set_uniforms_on_init(size)
 
     def create_texture(self, size: tuple, components: int, unit: int):
@@ -173,6 +175,10 @@ class Renderer:
         chunk["shadow_distances"] = SHADOW_DISTANCES
 
         self.shader.shadow["unit_texture_array"] = 1
+
+        self.shader.entity["matrix_projection"].write(projection)
+        self.shader.entity["sun_direction"].write(SUN_DIRECTION)
+        self.shader.entity["unit_texture"] = ENTITY_UNIT
 
         self.shader.sky["horizon_color"].write(SKYBOX_COLOR)
         self.shader.sky["sun_direction"].write(SUN_DIRECTION)
@@ -227,6 +233,7 @@ class Renderer:
         )
         self.context.disable(BLEND)
         scene.world.render()
+        scene.entities.render()
 
         if self.ssao_enabled:
             self.render_ssao()

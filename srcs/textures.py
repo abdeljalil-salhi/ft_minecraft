@@ -15,6 +15,7 @@ class Textures:
         self.no_texture = self.load("frame")
         self.texture_array = self.load("textures", is_texture_array=True)
         self.water_texture = self.load("water")
+        self.entities = self.load_entities()
 
         # Initialize font and dynamic text texture
         self.font = font.Font(None, 24)  # Default font, size 24 for pixelated look
@@ -56,6 +57,16 @@ class Textures:
         texture.build_mipmaps()
         texture.filter = (NEAREST, NEAREST)
 
+        return texture
+
+    def load_entities(self) -> Texture:
+        """Loads the textures of the players and monsters: squares, from top to bottom."""
+        surface = image.load("assets/entities.png")
+        size = surface.get_width()
+        layers = surface.get_height() // size
+        data = image.tostring(surface, "RGBA", False)
+        texture = self.context.texture_array((size, size, layers), 4, data)
+        texture.filter = (NEAREST, NEAREST)
         return texture
 
     def create_text(self, text: str) -> Texture:

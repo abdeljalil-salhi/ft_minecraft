@@ -17,6 +17,9 @@ class HUD:
         self.hud_item_mesh = HUDItemMesh(game)
         self.show_stats = True
         self.next_stats_update = 0.0  # In seconds
+        self.show_players = False
+        self.players_text = None  # The names displayed in `players_texture`
+        self.players_texture = None
 
     def debug(self) -> str:
         """Returns a string with the statistics and the current settings."""
@@ -41,6 +44,7 @@ class HUD:
             f"[O] ssao: {on_off(renderer.ssao_enabled)}\n"
             f"[T] textures: {on_off(self.game.textures_enabled)}\n"
             f"[H] shading: {self.game.shading_mode}\n"
+            f"[Tab] players: {len(self.game.scene.entities.players)}\n"
             f"[F3] hide"
         )
 
@@ -142,8 +146,52 @@ class HUD:
             crosshair_color,
         )
 
+        self.render_health(x_start, y + slot_size + 10)
+        if self.show_players:
+            self.render_players(window_width, window_height)
         if self.show_stats:
             self.render_stats(window_width, window_height)
+
+    def render_health(self, x: float, y: float) -> None:
+        """10 red squares, each one for 2 points of health. Red screen when hurt."""
+        size = 14
+        for i in range(10):
+            points = min(max(self.player.health - 2 * i, 0), 2)
+            render = self.game.shader.render_2d_quad
+            render(x + i * (size + 4), y, size, size, vec4(0.15, 0.05, 0.05, 0.8))
+            if points:
+                render(
+                    x + i * (size + 4) + 2,
+                    y + 2,
+                    (size - 4) * points / 2,
+                    size - 4,
+                    vec4(0.9, 0.12, 0.12, 1.0),
+                )
+        if self.player.hurt_time > 0:
+            width, height = self.game.get_window_resolution()
+            color = vec4(0.8, 0.0, 0.0, self.player.hurt_time)
+            self.game.shader.render_2d_quad(0, 0, width, height, color)
+
+    def render_players(self, window_width: int, window_height: int) -> None:
+        """Renders the list of the connected players, at the top of the screen."""
+        players = self.game.scene.entities.players
+        lines = [f"{name}   {health} / 20" for name, health in players]
+        text = "\n".join([f"Players: {len(players)}", "", *lines])
+        if text != self.players_text:
+            self.players_text = text
+            if self.players_texture:
+                self.players_texture.release()
+            self.players_texture = self.game.textures.create_text(text)
+
+        texture = self.players_texture
+        x = (window_width - texture.width) / 2
+        y = window_height - texture.height - 40
+        self.game.shader.render_2d_quad(
+            x - 15, y - 15, texture.width + 30, texture.height + 30, vec4(0, 0, 0, 0.55)
+        )
+        self.game.shader.render_2d_quad(
+            x, y, texture.width, texture.height, texture=texture
+        )
 
     def render_stats(self, window_width: int, window_height: int) -> None:
         """Renders the text (FPS, etc.) in the top-right corner."""

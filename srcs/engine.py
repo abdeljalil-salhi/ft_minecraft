@@ -13,6 +13,7 @@ from pygame import (
     OPENGL,
     QUIT,
     K_F3,
+    K_TAB,
     K_f,
     K_h,
     K_o,
@@ -42,6 +43,7 @@ from objects.inventory import Inventory
 from objects.texturing import SKYBOX_COLOR
 from settings import WINDOW_RESOLUTION, WINDOW_TITLE
 from srcs.mixer import Mixer
+from srcs.network import Network
 from srcs.player import Player
 from srcs.scene import Scene
 from srcs.shader import Shader
@@ -50,7 +52,8 @@ from srcs.utils import hide_cursor, show_cursor
 
 
 class Engine:
-    def __init__(self) -> None:
+    def __init__(self, network: Network) -> None:
+        self.network = network
         init()
 
         # Use OpenGL 3.3 Core Profile (removes deprecated functionality from earlier versions)
@@ -123,13 +126,34 @@ class Engine:
         self.shader.chunk["textures_enabled"].value = self.textures_enabled
 
     def update(self) -> None:
+        self.handle_messages()
         self.player.update()
         self.shader.update()
         self.scene.update()
+        self.network.send_move(
+            self.player.position, self.player.yaw, self.player.pitch
+        )
+        self.network.flush()
 
         self.delta_time = self.clock.tick()
         self.time = time.get_ticks() * 0.001
         display.set_caption(f"{WINDOW_TITLE} - {self.clock.get_fps():.0f}fps")
+
+    def handle_messages(self) -> None:
+        """Applies what the server sent since the last frame."""
+        for message in self.network.receive():
+            match message["type"]:
+                case "state":
+                    self.scene.entities.set_state(message)
+                case "edits":
+                    self.scene.world.set_voxels(message["voxels"])
+                case "event":
+                    self.scene.entities.play_event(message["name"], message["id"])
+                case "respawn":
+                    self.player.respawn()
+        if not self.network.is_connected:
+            print("The connection with the server was lost.")
+            self.is_running = False
 
     def render(self) -> None:
         self.scene.render()
@@ -157,6 +181,8 @@ class Engine:
                     self.scene.renderer.ssao_enabled ^= True
                 elif e.key == K_p:
                     self.scene.renderer.shadows_enabled ^= True
+                elif e.key == K_TAB:
+                    self.scene.hud.show_players ^= True
                 elif e.key == K_F3:
                     self.scene.hud.show_stats ^= True
                 elif e.key == K_f:
@@ -190,6 +216,7 @@ class Engine:
             self.render()
             self.mixer.play_soundtrack()
         self.scene.world.stop()
+        self.network.close()
         show_cursor()
         quit()
         exit()

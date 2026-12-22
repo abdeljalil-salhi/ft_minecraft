@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from objects.hud import HUD
 from objects.clouds import Clouds
+from objects.entities import Entities
 from objects.voxel_marker import VoxelMarker
 from srcs.renderer import Renderer
 from srcs.world import World
@@ -31,6 +32,9 @@ class Scene:
         # Create cloud system (procedural sky clouds)
         self.clouds = Clouds(self.game)
 
+        # The other players and the monsters
+        self.entities = Entities(self.game)
+
         # Draws everything above, with the shadows and the effects
         self.renderer = Renderer(self.game)
 
@@ -41,6 +45,7 @@ class Scene:
         """
         self.world.update()  # Update world state (e.g., chunk loading, animations)
         self.voxel_marker.update()  # Update voxel marker position/visibility
+        self.entities.update()  # Update the animations
         self.clouds.update()  # Update clouds (e.g., animated movement)
 
     def render(self) -> None:

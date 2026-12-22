@@ -30,6 +30,7 @@ class VoxelHandler:
         self.voxel_local_position = None
         self.voxel_world_position = None
         self.voxel_normal = None
+        self.voxel_distance = 0.0  # From the eyes to the voxel
 
         # 0: Remove voxel, 1: Add voxel
         self.interaction_mode = 0
@@ -49,6 +50,7 @@ class VoxelHandler:
         self.voxel_id = 0
         self.voxel_normal = ivec3(0)
         step_direction = -1
+        distance = 0.0  # Where the ray enters the current voxel, from 0 to 1
 
         dx = sign(x2 - x1)
         delta_x = min(dx / (x2 - x1), 10000000.0) if dx != 0 else 10000000.0
@@ -72,6 +74,7 @@ class VoxelHandler:
                     self.chunk,
                 ) = result
                 self.voxel_world_position = current_voxel_position
+                self.voxel_distance = distance * MAX_RAY_DISTANCE
 
                 if step_direction == 0:
                     self.voxel_normal.x = -dx
@@ -82,6 +85,7 @@ class VoxelHandler:
 
                 return True
 
+            distance = min(max_x, max_y, max_z)
             if max_x < max_y:
                 if max_x < max_z:
                     current_voxel_position.x += dx

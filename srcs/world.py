@@ -5,8 +5,9 @@ from math import floor
 from numpy import count_nonzero, ndarray, ones
 
 from meshes.chunk_mesh_builder import build_chunk_mesh
-from objects.chunk import Chunk, build_voxels
+from objects.chunk import Chunk
 from objects.texturing import FIRST_PLANT, Texture
+from objects.voxels import build_voxels
 from settings import (
     CHUNK_SIZE,
     MAX_JOBS,
@@ -17,7 +18,6 @@ from settings import (
     WORKER_THREADS,
     WORLD_HEIGHT,
 )
-from srcs.save import Save
 from srcs.voxel_handler import VoxelHandler
 
 if TYPE_CHECKING:
@@ -57,10 +57,9 @@ class World:
         self.game = game
         self.chunks: dict[tuple, Chunk] = {}
 
-        # Voxels changed by the player: {chunk position: {voxel index: voxel id}}
+        # Voxels changed by the players: {chunk position: {voxel index: voxel id}}
         # They are applied again each time a chunk is generated
-        self.save = Save()
-        self.edits: dict[tuple, dict[int, int]] = self.save.load_edits()
+        self.edits: dict[tuple, dict[int, int]] = game.network.edits
 
         self.workers = ThreadPoolExecutor(WORKER_THREADS)
         self.voxel_jobs: dict[tuple, Future] = {}
@@ -247,34 +246,46 @@ class World:
         return padded
 
     def set_voxel(self, voxel_world_position: tuple, voxel_id: int) -> None:
-        """Changes a voxel, and updates the meshes immediately."""
-        wx, wy, wz = voxel_world_position
-        position = (wx // CHUNK_SIZE, wy // CHUNK_SIZE, wz // CHUNK_SIZE)
-        lx, ly, lz = wx % CHUNK_SIZE, wy % CHUNK_SIZE, wz % CHUNK_SIZE
-        index = lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly
+        """Changes a voxel for everyone: immediately here, then on the server."""
+        voxel = [*voxel_world_position, voxel_id]
+        self.set_voxels([voxel])
+        self.game.network.send({"type": "edits", "voxels": [voxel]})
 
-        chunk = self.chunks[position]
-        chunk.cubes += int(voxel_id != 0) - int(chunk.voxels[index] != 0)
-        chunk.voxels[index] = voxel_id
-        chunk.is_empty = False
-        self.edits.setdefault(position, {})[index] = voxel_id
-        self.save.save_edit(position, index, voxel_id)
+    def set_voxels(self, voxels: list) -> None:
+        """
+        Changes voxels ([x, y, z, voxel id]) in this world only, and updates the meshes.
+        The chunks that are not loaded will get their changes when they are.
+        """
+        to_rebuild = set()
+        for wx, wy, wz, voxel_id in voxels:
+            position = (wx // CHUNK_SIZE, wy // CHUNK_SIZE, wz // CHUNK_SIZE)
+            lx, ly, lz = wx % CHUNK_SIZE, wy % CHUNK_SIZE, wz % CHUNK_SIZE
+            index = lx + CHUNK_SIZE * lz + CHUNK_SIZE * CHUNK_SIZE * ly
+            self.edits.setdefault(position, {})[index] = voxel_id
 
-        # A voxel changes the faces and the AO of the 26 voxels around it. They are all
-        # in the same chunk, unless the voxel is on a border
-        to_rebuild = {
-            (
-                (wx + dx) // CHUNK_SIZE,
-                (wy + dy) // CHUNK_SIZE,
-                (wz + dz) // CHUNK_SIZE,
+            chunk = self.chunks.get(position)
+            if chunk is None or chunk.voxels is None or chunk.voxels[index] == voxel_id:
+                continue
+            chunk.cubes += int(voxel_id != 0) - int(chunk.voxels[index] != 0)
+            chunk.voxels[index] = voxel_id
+            chunk.is_empty = False
+
+            # A voxel changes the faces and the AO of the 26 voxels around it. They are
+            # all in the same chunk, unless the voxel is on a border
+            to_rebuild.update(
+                (
+                    (wx + dx) // CHUNK_SIZE,
+                    (wy + dy) // CHUNK_SIZE,
+                    (wz + dz) // CHUNK_SIZE,
+                )
+                for dx in SIDES
+                for dy in SIDES
+                for dz in SIDES
             )
-            for dx in SIDES
-            for dy in SIDES
-            for dz in SIDES
-        }
+
         for position in to_rebuild:
             chunk = self.chunks.get(position)
-            # The chunks not meshed yet will use the new voxel anyway
+            # The chunks not meshed yet will use the new voxels anyway
             if chunk is None or chunk.voxels is None or chunk.needs_mesh:
                 continue
             chunk.version += 1
@@ -336,6 +347,5 @@ class World:
         return sum(chunk.cubes for chunk in self.chunks.values())
 
     def stop(self) -> None:
-        """Stops the workers and closes the save, when the game is closed."""
+        """Stops the workers when the game is closed."""
         self.workers.shutdown(cancel_futures=True)
-        self.save.close()

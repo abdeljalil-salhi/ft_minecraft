@@ -17,3 +17,23 @@
 <p align="center">
     <img width="1920" alt="Image" src="https://github.com/user-attachments/assets/f3baf228-bdb0-449c-9690-58fd817599ee" />
 </p>
+
+## Play
+
+```bash
+pip install -r requirements.txt
+python3 main.py                                  # alone
+python3 server.py                                # start a multiplayer server
+python3 main.py --join <address> --name <name>   # join it
+```
+
+| Key (AZERTY) | Action |
+|---|---|
+| Z Q S D, Shift | Move, sprint |
+| Space | Jump, swim up |
+| F, then E / A | Fly, up / down |
+| Left click | Attack, dig or place |
+| Right click | Switch between digging and placing |
+| Wheel, 1 to 0 | Choose a voxel |
+| Tab / F3 | Players / statistics |
+| P / O / T / H | Shadows / SSAO / textures / shading |

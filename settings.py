@@ -55,6 +55,10 @@ SSAO_SAMPLES = 12  # Higher = smoother, but slower
 SSAO_RADIUS = 1.2  # In voxels
 
 
+# NETWORK SETTINGS
+CONNECTION_TIMEOUT = 15.0  # In seconds
+
+
 # PLAYER SETTINGS
 PLAYER_WIDTH = 0.6
 PLAYER_HEIGHT = 1.8

@@ -1,0 +1,117 @@
+from math import ceil, floor
+from typing import Protocol
+
+from glm import dvec3, ivec3, length
+
+from objects.texturing import Texture, is_solid
+from settings import COLLISION_MARGIN, MAX_MOVE_STEP
+
+
+class VoxelSource(Protocol):
+    """Anything that knows the voxels: the World of the client, or the one of the server."""
+
+    def get_voxel(self, x: int, y: int, z: int) -> int: ...
+
+
+class Body:
+    """
+    A box that moves in the world and collides with the voxels: a player or a monster.
+    Its position is the center of its feet.
+    """
+
+    def __init__(self, position: dvec3, width: float, height: float) -> None:
+        # 64-bit numbers (dvec3), to stay precise very far from the origin
+        self.position = dvec3(position)
+        # Corners of the box, relative to its position
+        self.box_min = dvec3(-width / 2, 0, -width / 2)
+        self.box_max = dvec3(width / 2, height, width / 2)
+        self.world: VoxelSource = None
+
+    def is_position_valid(self, position: dvec3) -> bool:
+        """
+        Check whether the bounding box (AABB) at the given position
+        collides with any solid voxel in the world.
+
+        Args:
+            position (dvec3): Proposed new position (center of the feet).
+
+        Returns:
+            bool: True if position is valid (no collision), False otherwise.
+        """
+        box_min = position + self.box_min + COLLISION_MARGIN
+        box_max = position + self.box_max - COLLISION_MARGIN
+
+        i_min, i_max = floor(box_min.x), floor(box_max.x)
+        j_min, j_max = floor(box_min.y), floor(box_max.y)
+        k_min, k_max = floor(box_min.z), floor(box_max.z)
+
+        # The bottom of the world is solid, to never fall in the void
+        if j_min < 0:
+            return False
+
+        for i in range(i_min, i_max + 1):
+            for j in range(j_min, j_max + 1):
+                for k in range(k_min, k_max + 1):
+                    if is_solid(self.world.get_voxel(i, j, k)):
+                        return False
+        return True
+
+    def is_in_water(self, height: float) -> bool:
+        """Checks if the body is in the water, at the given height above the feet."""
+        x, y, z = self.position + dvec3(0, height, 0)
+        return self.world.get_voxel(floor(x), floor(y), floor(z)) == Texture.WATER.value
+
+    def is_touching_voxel(self, voxel_position: ivec3) -> bool:
+        """Checks if a voxel at this position would be inside of the body."""
+        box_min = self.position + self.box_min + COLLISION_MARGIN
+        box_max = self.position + self.box_max - COLLISION_MARGIN
+        return all(
+            box_min[axis] < voxel_position[axis] + 1 and box_max[axis] > voxel_position[axis]
+            for axis in range(3)
+        )
+
+    def move(self, movement: dvec3) -> tuple[bool, bool, bool]:
+        """
+        Moves the body, stopping against the voxels. Each axis is moved separately,
+        to slide along the walls instead of getting stuck.
+
+        Args:
+            movement (dvec3): Distance to move on each axis.
+
+        Returns:
+            tuple: For each axis (X, Y, Z), whether a voxel blocked the movement.
+        """
+        # Split the long moves (high speed or low FPS), to not jump over a voxel
+        steps = max(ceil(length(movement) / MAX_MOVE_STEP), 1)
+        blocked = [False, False, False]
+        for _ in range(steps):
+            for axis in range(3):
+                if movement[axis] != 0 and not blocked[axis]:
+                    blocked[axis] = self.move_axis(axis, movement[axis] / steps)
+        return tuple(blocked)
+
+    def move_axis(self, axis: int, distance: float) -> bool:
+        """
+        Moves on a single axis (0 = X, 1 = Y, 2 = Z), as far as possible.
+
+        Returns:
+            bool: True if a voxel blocked the movement.
+        """
+        new_position = dvec3(self.position)
+        new_position[axis] += distance
+        if self.is_position_valid(new_position):
+            self.position = new_position
+            return False
+
+        # Blocked: stop exactly against the voxel that is in the way
+        if distance > 0:
+            contact = floor(new_position[axis] + self.box_max[axis]) - self.box_max[axis]
+            can_reach = contact >= self.position[axis]
+        else:
+            contact = floor(new_position[axis] + self.box_min[axis]) + 1 - self.box_min[axis]
+            can_reach = contact <= self.position[axis]
+        if can_reach:
+            new_position[axis] = contact
+            if self.is_position_valid(new_position):
+                self.position = new_position
+        return True

@@ -1,0 +1,203 @@
+from math import exp, hypot, pi, sin
+from typing import TYPE_CHECKING
+
+from glm import dvec3, mat4, rotate, scale, translate, vec3
+
+from meshes.entity_mesh import EntityMesh
+from settings import MAX_RAY_DISTANCE
+
+if TYPE_CHECKING:
+    from srcs.engine import Engine
+
+PLAYER, ZOMBIE, CREEPER = 0, 1, 2  # See `Kind` in srcs/monsters.py
+
+# Parts of the textures of each kind, in the order of assets/entities.png
+FACE, HEAD, BODY, ARM, LEG = range(5)
+
+PIXEL = 1.8 / 32  # The models are 32 pixels high, for 1.8 voxels
+SWING_TIME = 0.3  # In seconds
+HURT_TIME = 0.35
+
+
+class Entity:
+    """Another player, or a monster. The server gives its position, we animate it."""
+
+    def __init__(self, id: int, kind: int, position: dvec3, yaw: float) -> None:
+        self.id = id
+        self.kind = kind
+        self.name = ""
+        self.position = dvec3(position)  # Displayed: follows the target smoothly
+        self.target = dvec3(position)  # Last position received
+        self.yaw = self.target_yaw = yaw
+        self.pitch = 0.0
+        self.is_exploding = False
+
+        self.walk = 0.0  # Progress of the steps
+        self.walk_strength = 0.0  # 0 = not moving, 1 = walking
+        self.swing = 0.0  # Remaining time of the animations
+        self.hurt = 0.0
+
+    def update(self, delta_time: float) -> None:
+        # The server only sends 20 positions per second: get closer to the last one
+        progress = 1 - exp(-14 * delta_time)
+        movement = (self.target - self.position) * progress
+        if hypot(*movement) > 8:  # Respawn: don't cross the whole world
+            movement = dvec3(0)
+            self.position = dvec3(self.target)
+        self.position += movement
+        # The shortest way between 2 angles
+        turn = (self.target_yaw - self.yaw + pi) % (2 * pi) - pi
+        self.yaw += turn * progress
+
+        # The legs move according to the distance, so they never slide on the ground
+        distance = hypot(movement.x, movement.z)
+        self.walk += distance * 2.6
+        speed = distance / max(delta_time, 0.001)
+        self.walk_strength += (min(speed / 2, 1) - self.walk_strength) * progress
+        self.swing = max(self.swing - delta_time, 0)
+        self.hurt = max(self.hurt - delta_time, 0)
+
+    def get_parts(self, eye: dvec3, time: float) -> list[tuple]:
+        """Returns the boxes of the model: [(matrix, texture, redness), ...]"""
+        model = translate(vec3(self.position - eye))
+        model = rotate(model, -self.yaw, vec3(0, 1, 0))
+        if self.is_exploding:
+            # The creeper inflates before the explosion
+            model = scale(model, vec3(1.08 + 0.08 * sin(time * 25)))
+        model = scale(model, vec3(PIXEL))
+        red = 1.0 if self.hurt > 0 or (self.is_exploding and sin(time * 25) > 0) else 0.0
+
+        step = sin(self.walk) * 0.8 * self.walk_strength
+        parts = []
+
+        # The models look at +X. Each part turns around its joint (a height)
+        def add(texture, size, joint, center, angle=0.0):
+            matrix = translate(model, vec3(*joint))
+            matrix = rotate(matrix, angle, vec3(0, 0, 1))
+            matrix = scale(translate(matrix, vec3(*center)), vec3(*size))
+            parts.append((matrix, self.kind * 5 + texture, red))
+
+        if self.kind == CREEPER:
+            add(HEAD, (8, 8, 8), (0, 18, 0), (0, 4, 0))
+            add(BODY, (4, 12, 8), (0, 6, 0), (0, 6, 0))
+            for x, z, side in ((4, 2, 1), (4, -2, -1), (-4, 2, -1), (-4, -2, 1)):
+                add(LEG, (4, 6, 4), (x, 6, z), (0, -3, 0), step * side)
+            return parts
+
+        add(HEAD, (8, 8, 8), (0, 24, 0), (0, 4, 0), self.pitch)
+        add(BODY, (4, 12, 8), (0, 12, 0), (0, 6, 0))
+        add(LEG, (4, 12, 4), (0, 12, 2), (0, -6, 0), step)
+        add(LEG, (4, 12, 4), (0, 12, -2), (0, -6, 0), -step)
+
+        # The arms go in the opposite direction of the legs. The zombies hold theirs up
+        left, right = -step, step
+        if self.kind == ZOMBIE:
+            left = right = 1.45 + 0.06 * sin(time * 2 + self.id)
+        right += sin(self.swing / SWING_TIME * pi) * (1.7 if self.kind == PLAYER else 0.6)
+        add(ARM, (4, 12, 4), (0, 22, -6), (0, -4, 0), left)
+        add(ARM, (4, 12, 4), (0, 22, 6), (0, -4, 0), right)
+        return parts
+
+
+class Entities:
+    """All the other players and the monsters, as described by the server."""
+
+    def __init__(self, game: "Engine") -> None:
+        self.game = game
+        self.entities: dict[int, Entity] = {}
+        self.players: list[tuple[str, int]] = []  # Names and health, with ourselves
+        self.mesh = EntityMesh(game)
+        self.swing = 0.0  # Animation of our own arm
+
+    def set_state(self, message: dict) -> None:
+        """Applies the state sent by the server (see `GameServer.get_state`)."""
+        present = set()
+        self.players = []
+        for id, name, health, x, y, z, yaw, pitch in message["players"]:
+            self.players.append((name, health))
+            if id == self.game.network.id:
+                self.game.player.health = health
+                continue
+            present.add(id)
+            entity = self.set_entity(id, PLAYER, dvec3(x, y, z), yaw)
+            entity.name = name
+            entity.pitch = pitch
+        for id, kind, x, y, z, yaw, is_exploding in message["monsters"]:
+            present.add(id)
+            entity = self.set_entity(id, kind, dvec3(x, y, z), yaw)
+            entity.is_exploding = is_exploding
+        self.entities = {id: e for id, e in self.entities.items() if id in present}
+
+    def set_entity(self, id: int, kind: int, position: dvec3, yaw: float) -> Entity:
+        if id not in self.entities:
+            self.entities[id] = Entity(id, kind, position, yaw)
+        entity = self.entities[id]
+        entity.target = position
+        entity.target_yaw = yaw
+        return entity
+
+    def play_event(self, name: str, id: int) -> None:
+        """Starts the animation of an event."""
+        if id == self.game.network.id:
+            if name == "hurt":
+                self.game.player.hurt_time = HURT_TIME
+            return
+        entity = self.entities.get(id)
+        if entity and name == "swing":
+            entity.swing = SWING_TIME
+        elif entity and name == "hurt":
+            entity.hurt = HURT_TIME
+
+    def update(self) -> None:
+        delta_time = min(self.game.delta_time * 0.001, 0.1)
+        self.swing = max(self.swing - delta_time, 0)
+        for entity in self.entities.values():
+            entity.update(delta_time)
+
+    def get_target(self) -> Entity | None:
+        """Returns the closest monster in front of the player, if no voxel hides it."""
+        player = self.game.player
+        origin, direction = player.eye, dvec3(player.forward)
+        handler = self.game.scene.world.voxel_handler
+        closest = handler.voxel_distance if handler.voxel_id else MAX_RAY_DISTANCE
+        target = None
+        for entity in self.entities.values():
+            if entity.kind == PLAYER:
+                continue
+            # Go through the box: enter it on the 3 axes before leaving it on one
+            enter, leave = 0.0, closest
+            for axis, size in ((0, 0.3), (1, 0.0), (2, 0.3)):
+                low = entity.position[axis] - size
+                high = entity.position[axis] + (1.8 if axis == 1 else size)
+                speed = direction[axis] if abs(direction[axis]) > 1e-9 else 1e-9
+                near, far = (low - origin[axis]) / speed, (high - origin[axis]) / speed
+                enter, leave = max(enter, min(near, far)), min(leave, max(near, far))
+            if enter < leave:
+                closest, target = enter, entity
+        return target
+
+    def render(self) -> None:
+        eye, time = self.game.player.eye, self.game.time
+        parts = []
+        for entity in self.entities.values():
+            if hypot(*(entity.position - eye)) < 200:
+                parts += entity.get_parts(eye, time)
+        parts.append(self.get_own_arm())
+        self.mesh.draw(parts)
+
+    def get_own_arm(self) -> tuple:
+        """The arm in the corner of the screen, that moves when digging or attacking."""
+        player = self.game.player
+        progress = sin(self.swing / SWING_TIME * pi)
+        position = (
+            player.forward * (0.62 + 0.25 * progress)
+            + player.right * (0.42 - 0.2 * progress)
+            - player.up * (0.42 - 0.12 * progress)
+        )
+        # The columns are the axes of the arm: thickness, length, thickness
+        matrix = mat4(1)
+        matrix[0].xyz = player.up * 0.16
+        matrix[1].xyz = -player.forward * 0.6
+        matrix[2].xyz = player.right * 0.16
+        matrix[3].xyz = position
+        return matrix, PLAYER * 5 + ARM, 1.0 if player.hurt_time > 0 else 0.0

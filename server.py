@@ -1,0 +1,34 @@
+"""
+Multiplayer server: python3 server.py [--port 4242]
+The players join it with: python3 main.py --join <address of this computer>
+"""
+
+from argparse import ArgumentParser
+from asyncio import run
+
+from srcs.compile_cache import set_compile_cache
+
+set_compile_cache()
+
+from srcs.game_server import GameServer  # noqa: E402
+from srcs.protocol import DEFAULT_PORT  # noqa: E402
+
+
+async def main() -> None:
+    parser = ArgumentParser(description="ft_minecraft server")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--local", action="store_true", help="only for this computer (used by main.py)"
+    )
+    arguments = parser.parse_args()
+    host = "127.0.0.1" if arguments.local else "0.0.0.0"
+    await GameServer(arguments.local).run(host, arguments.port)
+
+
+if __name__ == "__main__":
+    try:
+        run(main())
+    except KeyboardInterrupt:
+        print("Server stopped")
+    except OSError as error:
+        print(f"The server can't start: {error}")
