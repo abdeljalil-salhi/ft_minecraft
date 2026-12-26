@@ -26,6 +26,7 @@ class Options:
     shadows: bool = True
     ssao: bool = True
     soft_image: bool = True
+    antialiasing: bool = True
     show_stats: bool = True
     music: int = 100  # In percents, like the ones below
     effects: int = 100

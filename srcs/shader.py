@@ -53,6 +53,7 @@ class Shader:
         self.panorama = self.get_program("screen", "panorama")
         self.ssao = self.get_program("screen", "ssao")
         self.ssao_blur = self.get_program("screen", "ssao_blur")
+        self.antialiasing = self.get_program("screen", "antialiasing")
         # See srcs/soft_image.py
         self.soft_far = self.get_program("screen", "soft_far")
         self.soft_bright = self.get_program("screen", "soft_bright")

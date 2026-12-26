@@ -344,6 +344,7 @@ class Menu:
             ("shadows", "Shadows", ("off", "on")),
             ("ssao", "Dark corners", ("off", "on")),
             ("soft_image", "Soft image", ("off", "on")),
+            ("antialiasing", "Smooth edges", ("off", "on")),
             ("show_stats", "Statistics", ("off", "on")),
             ("qwerty", "Keyboard", ("AZERTY", "QWERTY")),
         )

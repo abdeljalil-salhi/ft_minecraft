@@ -181,7 +181,7 @@ class Renderer:
         4. The sky, the clouds, the water, the rain: they are not affected by the SSAO
         5. The soft image: the distance is blurry, and what is bright shines around
         6. Our own hand, over everything else
-        7. A copy to the screen, then the HUD
+        7. A copy to the screen, with smoother edges, then the HUD
     """
 
     def __init__(self, game: "Engine") -> None:
@@ -201,6 +201,7 @@ class Renderer:
 
         size = game.get_window_resolution()
         self.color = self.create_texture(size, 4, COLOR_UNIT)
+        self.color.filter = (LINEAR, LINEAR)  # Needed to find the edges
         self.normal = self.create_texture(size, 4, NORMAL_UNIT)
         self.depth = self.context.depth_texture(size)
         self.depth.compare_func = ""  # Read the depth itself, not a comparison
@@ -223,6 +224,8 @@ class Renderer:
         self.ssao_vao = self.create_screen_vao(self.shader.ssao, corners)
         self.ssao_blur_vao = self.create_screen_vao(self.shader.ssao_blur, corners)
 
+        self.antialiasing_vao = self.create_screen_vao(self.shader.antialiasing, corners)
+        self.shader.antialiasing["unit_color"] = COLOR_UNIT
         self.soft_image = SoftImage(self, size, corners)
         self.soft_image.set_uniforms_on_init(self.shader, DEPTH_UNIT)
 
@@ -343,9 +346,15 @@ class Renderer:
             self.soft_image.render()
         self.render_hand(scene)
 
-        self.context.copy_framebuffer(self.context.screen, self.color_framebuffer)
-        self.context.screen.use()
         self.context.disable(DEPTH_TEST)
+        if self.options.antialiasing:
+            self.context.screen.use()
+            self.context.disable(BLEND)
+            self.antialiasing_vao.render(TRIANGLES)
+            self.context.enable(BLEND)
+        else:
+            self.context.copy_framebuffer(self.context.screen, self.color_framebuffer)
+            self.context.screen.use()
         scene.hud.render()
         if self.game.inventory_screen.is_open:
             self.game.inventory_screen.render()

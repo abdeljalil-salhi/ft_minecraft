@@ -36,7 +36,7 @@ word, or nothing for a random one. A server uses the same folder: `--world` open
 created in the menu, or creates it.
 
 The setting "Soft image" makes the distance blurry and adds some light around what is bright,
-like in the background of the menu.
+like in the background of the menu. "Smooth edges" is the antialiasing (FXAA).
 
 The settings of the menu are saved in `options.json`. Their default values, and all the
 others, are in `settings.py`. The time stops during the pause, except in multiplayer.
