@@ -13,6 +13,7 @@ from objects.tools import can_harvest, get_needed_tool
 from objects.texturing import BED, DOOR, Texture, is_bed, is_plant
 from srcs.biomes import Biome, get_column
 from srcs.daytime import get_clock
+from srcs.textures import TEXT_SIZE
 
 if TYPE_CHECKING:
     from objects.inventory import Slot
@@ -165,7 +166,7 @@ class HUD:
         )
 
     def render_text(
-        self, x: float, y: float, text: str, size: int = 24, opacity: float = 1.0
+        self, x: float, y: float, text: str, size: int = TEXT_SIZE, opacity: float = 1.0
     ) -> None:
         """Renders a text horizontally centered on x."""
         img = self.game.textures.get_text(text, size)
@@ -285,7 +286,7 @@ class HUD:
         remaining = self.name_end - self.game.time
         if voxel_id and remaining > 0:
             self.render_text(
-                self.width / 2, y + 40, get_name(voxel_id), 30, min(remaining * 2, 1)
+                self.width / 2, y + 40, get_name(voxel_id), 3, min(remaining * 2, 1)
             )
 
     def render_crosshair(self) -> None:
@@ -397,7 +398,7 @@ class HUD:
         color = vec4(0.35, 0.0, 0.0, 0.55 * opacity)
         self.game.shader.render_2d_quad(0, 0, self.width, self.height, color)
         y = self.height * 0.6
-        self.render_text(self.width / 2, y, "You died!", 110, opacity)
+        self.render_text(self.width / 2, y, "You died!", 10, opacity)
 
     def render_players(self) -> None:
         """Renders the list of the connected players, at the top of the screen."""
@@ -453,7 +454,8 @@ class HUD:
             self.game.textures.update_text(self.debug())
 
         text = self.game.textures.text_texture
-        width, height = 230, text.height + 24
+        # Same size for close widths, to not create a panel for each of them
+        width, height = max(text.width // 40 * 40 + 68, 230), text.height + 24
         x, y = self.width - width - MARGIN, self.height - height - MARGIN
         self.render_panel(x, y, width, height)
         self.render_image(x + 14, y + 12, text)

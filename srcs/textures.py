@@ -1,9 +1,17 @@
+from functools import lru_cache
 from typing import TYPE_CHECKING
+
 from moderngl import NEAREST, Texture
-from pygame import SRCALPHA, image, transform, font, Surface
+from pygame import SRCALPHA, image, transform, Surface
+
+from objects.pixel_font import create_text
 
 if TYPE_CHECKING:
     from srcs.engine import Engine
+
+TEXT_SIZE = 2  # Default size of a pixel of the letters, in pixels of the screen
+LINE_HEIGHT = 11  # In pixels of the letters
+DARK = (24, 24, 24)
 
 
 class Textures:
@@ -17,8 +25,7 @@ class Textures:
         self.water_texture = self.load("water")
         self.entities = self.load_entities()
 
-        # Initialize font and dynamic text texture
-        self.fonts: dict[int, font.Font] = {}  # One for each size, see `render_line`
+        # Dynamic text texture
         self.text_texture = None  # Will be updated dynamically
         self.text = None  # What is written in this texture
         self.texts: dict[tuple, Texture] = {}  # See `get_text`
@@ -67,16 +74,17 @@ class Textures:
         texture.filter = (NEAREST, NEAREST)
         return texture
 
-    def create_text(self, text: str, size: int = 24) -> Texture:
-        """Creates a texture with the given string, handling newlines."""
-        lines = text.split("\n")
-        # White text with a dark outline, readable on any background
-        surfaces = [self.render_line(line, size) for line in lines]
-        line_height = self.fonts[size].get_linesize()
+    def create_text(self, text: str, size: int = TEXT_SIZE) -> Texture:
+        """
+        Creates a texture with the given string, handling newlines. `size` is the size of a
+        pixel of the letters: a whole number, else they would be deformed.
+        """
+        surfaces = [self.render_line(line, size) for line in text.split("\n")]
+        line_height = LINE_HEIGHT * size
 
         # Blit each line onto a single surface
         width = max(surface.get_width() for surface in surfaces)
-        text_surface = Surface((width, line_height * len(lines)), flags=SRCALPHA)
+        text_surface = Surface((width, line_height * len(surfaces) + 2), flags=SRCALPHA)
         for i, surface in enumerate(surfaces):
             text_surface.blit(surface, (0, i * line_height))
 
@@ -94,16 +102,15 @@ class Textures:
         texture.filter = (NEAREST, NEAREST)
         return texture
 
-    def render_line(self, line: str, text_size: int) -> Surface:
-        if text_size not in self.fonts:
-            self.fonts[text_size] = font.Font(None, text_size)
-        text_font = self.fonts[text_size]
-        white = text_font.render(line, True, (255, 255, 255))
-        black = text_font.render(line, True, (30, 30, 30))
-        size = (white.get_width() + 2, white.get_height() + 2)
-        surface = Surface(size, flags=SRCALPHA)
+    @staticmethod
+    @lru_cache(maxsize=256)  # Most of the lines don't change between 2 images
+    def render_line(line: str, size: int) -> Surface:
+        """White letters with a thin dark outline, readable on any background."""
+        white = transform.scale_by(create_text(line), size)
+        dark = transform.scale_by(create_text(line, DARK), size)
+        surface = Surface((white.get_width() + 2, white.get_height() + 2), SRCALPHA)
         for position in ((0, 1), (2, 1), (1, 0), (1, 2)):
-            surface.blit(black, position)
+            surface.blit(dark, position)
         surface.blit(white, (1, 1))
         return surface
 
@@ -114,7 +121,7 @@ class Textures:
         self.text = text
         self.text_texture = self.create_text(text)
 
-    def get_text(self, text: str, size: int = 24) -> Texture:
+    def get_text(self, text: str, size: int = TEXT_SIZE) -> Texture:
         """
         Returns the texture of a text that is displayed often. Each one is only created
         once: not for a text that changes all the time.

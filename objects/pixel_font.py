@@ -1,5 +1,6 @@
-"""The font of the menu, written as text: each letter is 5 pixels wide at most."""
+"""The font of all the texts, written as text: each letter is 5 pixels wide at most."""
 
+from functools import lru_cache
 from unicodedata import normalize
 
 from pygame import SRCALPHA, Surface
@@ -69,6 +70,15 @@ SHEETS = {
 #.... #.... #.... #.... #.... ..#.. ..... ##### ..... ..... #.... ..#.. #.... ..... ..... #..## ...#. #.... #....
 ..... #.... ..... #.... ..... ..... ..... ..... ..... ..... ..... ..... ..... ..... ..... ..... ..... ..... .....
 """,
+    "[]#&*@$~^{}": """
+###.. ###.. .#.#. .##.. ..... .###. ..#.. ..... ..#.. .##.. ##...
+#.... ..#.. .#.#. #..#. #.#.. #...# .#### ..... .#.#. .#... .#...
+#.... ..#.. ##### .##.. .#... #.### #.#.. .#..# #...# .#... .#...
+#.... ..#.. .#.#. .##.# #.#.. #.#.# .###. #.#.# ..... #.... ..#..
+#.... ..#.. ##### #..#. ..... #.### ..#.# #..#. ..... .#... .#...
+#.... ..#.. .#.#. #..#. ..... #.... ####. ..... ..... .#... .#...
+###.. ###.. .#.#. .##.# ..... .###. ..#.. ..... ..... .##.. ##...
+""",
 }
 
 
@@ -102,6 +112,7 @@ def get_pixels(text: str) -> tuple[list[tuple], int]:
     return pixels, max(left - 1, 1)
 
 
+@lru_cache(maxsize=256)  # Most of the texts don't change between 2 images
 def create_text(text: str, color: tuple = (255, 255, 255)) -> Surface:
     """Draws a text with its shadow, 1 pixel lower on the right."""
     pixels, width = get_pixels(text)

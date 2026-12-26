@@ -251,7 +251,7 @@ class InventoryScreen:
                 self.render_furnace()
         titles = (("Inventory", 0), (right_title, HOTBAR_SIZE * STEP + PADDING))
         for title, offset in titles:
-            img = self.game.textures.get_text(title, 34)
+            img = self.game.textures.get_text(title, 3)
             hud.render_image(self.x + PADDING + offset, title_y, img)
 
         cursor = self.game.cursor.get_position()
@@ -345,6 +345,6 @@ class InventoryScreen:
         opacity = 1.0 if is_possible else 0.45
         for i, (id, needed) in enumerate(ingredients.items()):
             self.hud.render_item(x + 2 + i * 64, y - 3, Slot(id, needed), opacity)
-        arrow = self.game.textures.get_text("=", 34)
-        self.hud.render_image(x + 150, y + 12, arrow, opacity)
+        arrow = self.game.textures.get_text("=", 3)
+        self.hud.render_image(x + 150, y + 6, arrow, opacity)
         self.hud.render_item(x + 186, y - 3, Slot(result, count), opacity)
