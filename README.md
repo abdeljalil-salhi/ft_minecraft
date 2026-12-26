@@ -15,8 +15,13 @@
 ---
 
 <p align="center">
-    <img width="1920" alt="Image" src="https://github.com/user-attachments/assets/f3baf228-bdb0-449c-9690-58fd817599ee" />
+    <img width="1920" alt="A village at sunset, with another player, villagers and animals" src="assets/screenshots/village.jpg" />
 </p>
+
+| | |
+| --- | --- |
+| ![Zombies and a creeper at night](assets/screenshots/night.jpg) | ![Snow in the mountains](assets/screenshots/snow.jpg) |
+| ![The Nether](assets/screenshots/nether.jpg) | ![The inventory and the crafting](assets/screenshots/crafting.jpg) |
 
 ## Play
 
